@@ -3,7 +3,9 @@ import { errorText, rpc } from "./lib/api";
 import { readBootstrap, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
+import { AccountsPage } from "./pages/AccountsPage";
 import { AggregatePage } from "./pages/AggregatePage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { CardsPage } from "./pages/CardsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EventsPage } from "./pages/EventsPage";
@@ -33,6 +35,7 @@ export function App() {
       <Route path="/lupa-password" element={<ForgotPasswordPage />} />
       <Route path="/pulihkan" element={<NewPasswordPage />} />
       <Route element={<RequireAuth />}>
+        <Route path="/ganti-password" element={<ChangePasswordPage />} />
         <Route path="/kegiatan" element={<EventsPage />} />
         <Route path="/kegiatan/:eventId" element={<EventShell />}>
           <Route index element={<DashboardPage />} />
@@ -43,6 +46,7 @@ export function App() {
           <Route path="p/:participantId/:station" element={<ExamPage />} />
           <Route path="cetak" element={<PrintPage />} />
           <Route path="rekap" element={<AggregatePage />} />
+          <Route path="akun" element={<AccountsPage />} />
           <Route path="petugas" element={<StaffPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
@@ -180,7 +184,9 @@ function EventShell() {
           <NavLink to={`/kegiatan/${eventId}/cetak`}>Cetak</NavLink>
         )}
         <NavLink to={`/kegiatan/${eventId}/rekap`}>Rekap</NavLink>
+        {membership.role === "admin" && <NavLink to={`/kegiatan/${eventId}/akun`}>Kelola akun</NavLink>}
         {membership.role === "admin" && <NavLink to={`/kegiatan/${eventId}/petugas`}>Petugas</NavLink>}
+        <NavLink to="/ganti-password">Ganti password saya</NavLink>
         <Link to="/kegiatan">Ganti kegiatan</Link>
       </nav>
       <main>

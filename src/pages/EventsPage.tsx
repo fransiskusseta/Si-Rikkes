@@ -31,7 +31,10 @@ export function EventsPage() {
     <main>
       <header className="app-header">
         <strong>SI-RIKKES</strong>
-        <button type="button" className="secondary" onClick={() => leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut() ?? Promise.resolve())}>Keluar</button>
+        <span className="row">
+          <Link to="/ganti-password">Ganti password saya</Link>
+          <button type="button" className="secondary" onClick={() => leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut() ?? Promise.resolve())}>Keluar</button>
+        </span>
       </header>
       <div className="card">
         <h1>Kegiatan</h1>
