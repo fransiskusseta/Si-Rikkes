@@ -10,6 +10,14 @@ test("login shell is usable on a phone-sized screen", async ({ page }) => {
   await expect(page.getByText("Tidak ada pendaftaran mandiri")).toBeVisible();
 });
 
+test("forgot password opens the reset request form", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Lupa password?" }).click();
+  await expect(page.getByRole("heading", { name: "Lupa password" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kirim tautan reset" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kembali ke masuk" })).toBeVisible();
+});
+
 test("empty login does not claim success", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Masuk" }).click();

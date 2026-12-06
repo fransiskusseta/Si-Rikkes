@@ -30,7 +30,7 @@ function makeClient(): SupabaseClient | null {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      detectSessionInUrl: false,
       flowType: "pkce",
       lock: async (_name, _acquireTimeout, fn) => fn(),
     },

@@ -10,10 +10,13 @@ import { EventsPage } from "./pages/EventsPage";
 import { ExamPage } from "./pages/ExamPage";
 import { IdentifyPage } from "./pages/IdentifyPage";
 import { ImportPage } from "./pages/ImportPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
+import { NewPasswordPage } from "./pages/NewPasswordPage";
 import { ParticipantsPage } from "./pages/ParticipantsPage";
 import { PrintPage } from "./pages/PrintPage";
 import { StaffPage } from "./pages/StaffPage";
+import { recoveryPending } from "./lib/passwordReset";
 import { authGate, isSessionFailure, leaveImmediately, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
 import { supabase } from "./lib/supabase";
 
@@ -27,6 +30,8 @@ export function App() {
     <Routes>
       <Route path="/" element={<LoginPage />} />
       <Route path="/masuk" element={<LoginPage />} />
+      <Route path="/lupa-password" element={<ForgotPasswordPage />} />
+      <Route path="/pulihkan" element={<NewPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/kegiatan" element={<EventsPage />} />
         <Route path="/kegiatan/:eventId" element={<EventShell />}>
@@ -86,6 +91,7 @@ function RequireAuth() {
   }, []);
   const gate = authGate(session, `${location.pathname}${location.search}`);
   if (gate.status === "loading") return <p className="card">Memeriksa sesi…</p>;
+  if (recoveryPending()) return <Navigate to="/pulihkan" replace />;
   if (gate.status === "anonymous") return <Navigate to={gate.loginTo} replace />;
   return <Outlet />;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { authToken, userIdFromAccessToken } from "../lib/api";
+import { RESET_SAVED_MESSAGE } from "../lib/passwordReset";
 import { signInWithPassword } from "../lib/signIn";
 import { browserStorage, consumeReturn, endLogoutRedirect, parseExamPath, postLoginDestination } from "../lib/sessionGate";
 import { configError, supabase } from "../lib/supabase";
@@ -70,7 +71,9 @@ export function LoginPage() {
           Kata sandi
           <input aria-label="Kata sandi" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
         </label>
+        <p><Link to="/lupa-password">Lupa password?</Link></p>
         <button type="submit" disabled={busy}>Masuk</button>
+        {params.get("baru") === "1" && <p role="status">{RESET_SAVED_MESSAGE}</p>}
         {message && <p role="alert">{message}</p>}
         <p className="muted">Tidak ada pendaftaran mandiri. Akun petugas dibuat oleh admin kegiatan.</p>
       </form>
