@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import type { Session } from "@supabase/supabase-js";
+import { AggregatePage } from "./pages/AggregatePage";
+import { CardsPage } from "./pages/CardsPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { EventsPage } from "./pages/EventsPage";
+import { ExamPage } from "./pages/ExamPage";
+import { IdentifyPage } from "./pages/IdentifyPage";
+import { ImportPage } from "./pages/ImportPage";
+import { LoginPage } from "./pages/LoginPage";
+import { ParticipantsPage } from "./pages/ParticipantsPage";
+import { PrintPage } from "./pages/PrintPage";
+import { StaffPage } from "./pages/StaffPage";
+import { supabase } from "./lib/supabase";
+
+export interface Membership {
+  role: string;
+  stationCode: string | null;
+}
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<LoginPage />} />
+      <Route element={<RequireAuth />}>
+        <Route path="/kegiatan" element={<EventsPage />} />
+        <Route path="/kegiatan/:eventId" element={<EventShell />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="peserta" element={<ParticipantsPage />} />
+          <Route path="impor" element={<ImportPage />} />
+          <Route path="cari" element={<IdentifyPage />} />
+          <Route path="kartu" element={<CardsPage />} />
+          <Route path="p/:participantId/:station" element={<ExamPage />} />
+          <Route path="cetak" element={<PrintPage />} />
+          <Route path="rekap" element={<AggregatePage />} />
+          <Route path="petugas" element={<StaffPage />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+}
+
+function RequireAuth() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  useEffect(() => {
+    if (!supabase) {
+      setSession(null);
+      return;
+    }
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (session === undefined) return <p className="card">Memeriksa sesi…</p>;
+  if (!session) return <Navigate to="/" replace />;
+  return <Outlet />;
+}
+
+function EventShell() {
+  const { eventId } = useParams();
+  const navigate = useNavigate();
+  const [eventName, setEventName] = useState("");
+  const [membership, setMembership] = useState<Membership | null>(null);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => {
+    if (!supabase || !eventId) return;
+    let cancelled = false;
+    (async () => {
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData.user?.id;
+      const [eventResult, memberResult] = await Promise.all([
+        supabase.from("events").select("name").eq("id", eventId).maybeSingle(),
+        supabase
+          .from("event_memberships")
+          .select("role, event_stations(code)")
+          .eq("event_id", eventId)
+          .eq("user_id", userId ?? "")
+          .eq("status", "active")
+          .maybeSingle(),
+      ]);
+      if (cancelled) return;
+      if (!memberResult.data) {
+        setMissing(true);
+        return;
+      }
+      const station = memberResult.data.event_stations as { code: string } | { code: string }[] | null;
+      const stationCode = Array.isArray(station) ? station[0]?.code ?? null : station?.code ?? null;
+      setEventName(eventResult.data?.name ?? "Kegiatan");
+      setMembership({ role: memberResult.data.role as string, stationCode });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId]);
+
+  if (missing) return <p className="card">Anda tidak punya akses ke kegiatan ini.</p>;
+  if (!membership || !eventId) return <p className="card">Memuat kegiatan…</p>;
+
+  return (
+    <>
+      <header className="app-header">
+        <div>
+          <strong>SI-RIKKES</strong>
+          <div>{eventName}</div>
+        </div>
+        <button
+          type="button"
+          className="secondary"
+          onClick={async () => {
+            await supabase?.auth.signOut();
+            navigate("/");
+          }}
+        >
+          Keluar
+        </button>
+      </header>
+      <nav className="app-nav">
+        <NavLink to={`/kegiatan/${eventId}`} end>Progres</NavLink>
+        <NavLink to={`/kegiatan/${eventId}/cari`}>Cari siswa</NavLink>
+        {membership.role !== "koordinator" && <NavLink to={`/kegiatan/${eventId}/peserta`}>Daftar</NavLink>}
+        {membership.role === "admin" && <NavLink to={`/kegiatan/${eventId}/impor`}>Impor</NavLink>}
+        {(membership.role === "admin" || membership.role === "registrasi") && <NavLink to={`/kegiatan/${eventId}/kartu`}>Kartu QR</NavLink>}
+        {(membership.role === "admin" || membership.role === "petugas_cetak" || membership.role === "verifikator") && (
+          <NavLink to={`/kegiatan/${eventId}/cetak`}>Cetak</NavLink>
+        )}
+        <NavLink to={`/kegiatan/${eventId}/rekap`}>Rekap</NavLink>
+        {membership.role === "admin" && <NavLink to={`/kegiatan/${eventId}/petugas`}>Petugas</NavLink>}
+        <Link to="/kegiatan">Ganti kegiatan</Link>
+      </nav>
+      <main>
+        <Outlet context={{ membership, eventId }} />
+      </main>
+    </>
+  );
+}

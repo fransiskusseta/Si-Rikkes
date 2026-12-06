@@ -1,0 +1,41 @@
+{
+  "name": "si-rikkes",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "vitest run tests/unit",
+    "test:print": "vitest run tests/print",
+    "test:db": "node scripts/test-db.mjs",
+    "test:e2e": "playwright test",
+    "generate:seed": "tsx scripts/generate-seed.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.86.2",
+    "papaparse": "5.5.3",
+    "qrcode": "1.5.4",
+    "react": "19.2.1",
+    "react-dom": "19.2.1",
+    "react-router-dom": "7.10.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.55.1",
+    "@types/node": "22.19.1",
+    "@types/papaparse": "5.3.16",
+    "@types/pg": "8.15.6",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "4.7.0",
+    "pg": "8.16.3",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vite": "6.4.1",
+    "vitest": "3.2.4"
+  }
+}

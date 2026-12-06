@@ -1,0 +1,715 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+
+const database = process.env.SI_RIKKES_TEST_DB || "si_rikkes_test";
+const connectionString = process.env.DATABASE_URL || "";
+function clientConfig() {
+  if (connectionString) return { connectionString };
+  return { host: "/var/run/postgresql", database };
+}
+
+function psqlFile(file) {
+  execFileSync("psql", ["-d", database, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
+}
+
+if (process.env.SKIP_DB_SETUP !== "1") {
+  execFileSync("dropdb", ["--if-exists", database], { stdio: "pipe" });
+  execFileSync("createdb", [database], { stdio: "pipe" });
+  psqlFile("supabase/tests/00_local_auth_stub.sql");
+  psqlFile("supabase/migrations/20261206100000_schema.sql");
+  psqlFile("supabase/migrations/20261206110000_rls.sql");
+  psqlFile("supabase/migrations/20261206120000_functions.sql");
+  psqlFile("supabase/seed/synthetic.sql");
+}
+
+const { Client } = pg;
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+async function check(name, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`ok  ${name}`);
+  } catch (error) {
+    failed += 1;
+    const message = error instanceof Error ? error.message : String(error);
+    failures.push(`${name}: ${message}`);
+    console.error(`FAIL ${name}: ${message}`);
+  }
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message || "assertion failed");
+}
+
+async function withClient(fn) {
+  const client = new Client(clientConfig());
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+async function asRole(role, userId, fn) {
+  const client = new Client(clientConfig());
+  await client.connect();
+  try {
+    await client.query("begin");
+    if (userId) {
+      await client.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+      await client.query("select set_config('request.jwt.claim.role', 'authenticated', true)");
+    }
+    await client.query(`set local role ${role}`);
+    const result = await fn(client);
+    await client.query("rollback");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+async function expectError(fn, code, text) {
+  try {
+    await fn();
+    throw new Error(`expected ${code} but the call succeeded`);
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("expected ")) throw error;
+    const pgError = error;
+    if (pgError.code !== code) {
+      throw new Error(`expected ${code} got ${pgError.code || ""} ${pgError.message}`);
+    }
+    if (text && !String(pgError.message).includes(text)) {
+      throw new Error(`expected message to include ${text}, got ${pgError.message}`);
+    }
+  }
+}
+
+const ids = await withClient(async (client) => {
+  const users = Object.fromEntries(
+    (await client.query("select email, id from auth.users")).rows.map((row) => [row.email, row.id]),
+  );
+  const event = (
+    await client.query("select id from public.events where school_name = 'SDN 02 Tanjungpinang Kota'")
+  ).rows[0].id;
+  const event2 = (await client.query("select id from public.events where name = 'Kegiatan sintetis lain'")).rows[0].id;
+  async function exam(no, station) {
+    const row = (
+      await client.query(
+        `select e.id, e.version, e.verified_at
+         from public.examinations e
+         join public.participants p on p.id = e.participant_id
+         join public.event_stations s on s.id = e.station_id
+         where p.participant_no = $1 and s.code = $2 and p.event_id = $3`,
+        [no, station, event],
+      )
+    ).rows[0];
+    if (!row) throw new Error(`missing exam ${no} ${station}`);
+    return row;
+  }
+  return {
+    users,
+    event,
+    event2,
+    k201gigi: await exam("K2-01", "gigi"),
+    k601gigi: await exam("K6-01", "gigi"),
+    k101umum: await exam("K1-01", "umum"),
+    k101: (await client.query("select id from public.participants where participant_no = 'K1-01' and event_id = $1", [event])).rows[0].id,
+    k601: (await client.query("select id from public.participants where participant_no = 'K6-01' and event_id = $1", [event])).rows[0].id,
+  };
+});
+
+const gigi = ids.users["petugas-gigi@si-rikkes.invalid"];
+const umum = ids.users["petugas-umum@si-rikkes.invalid"];
+const admin = ids.users["admin@si-rikkes.invalid"];
+const admin2 = ids.users["admin-kegiatan-lain@si-rikkes.invalid"];
+const registrasi = ids.users["registrasi@si-rikkes.invalid"];
+const koordinator = ids.users["koordinator@si-rikkes.invalid"];
+const cetak = ids.users["petugas-cetak@si-rikkes.invalid"];
+const verifikator = ids.users["verifikator@si-rikkes.invalid"];
+const outsider = ids.users["tanpa-akses@si-rikkes.invalid"];
+const petugas2 = ids.users["petugas-kegiatan-lain@si-rikkes.invalid"];
+
+await check("anon cannot read participants", async () => {
+  await expectError(
+    () => asRole("anon", null, (client) => client.query("select * from public.participants")),
+    "42501",
+  );
+});
+
+await check("anon cannot call the dashboard", async () => {
+  await expectError(
+    () => asRole("anon", null, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
+    "42501",
+  );
+});
+
+await check("authenticated user without a membership sees no students", async () => {
+  const count = await asRole("authenticated", outsider, async (client) => {
+    const rows = await client.query("select * from public.participants");
+    return rows.rowCount;
+  });
+  assert(count === 0, `expected 0, got ${count}`);
+});
+
+await check("roles are isolated by event and station", async () => {
+  const gigiDental = await asRole("authenticated", gigi, async (client) => {
+    const dental = await client.query("select count(*)::int as n from public.dental_findings");
+    const ent = await client.query("select count(*)::int as n from public.ent_findings");
+    const otherEvent = await client.query("select count(*)::int as n from public.participants where event_id = $1", [ids.event2]);
+    return { dental: dental.rows[0].n, ent: ent.rows[0].n, otherEvent: otherEvent.rows[0].n };
+  });
+  assert(gigiDental.dental > 0, "dental officer should see dental findings");
+  assert(gigiDental.ent === 0, "dental officer should not see ENT findings");
+  assert(gigiDental.otherEvent === 0, "dental officer should not see the other event");
+
+  const registrasiDental = await asRole("authenticated", registrasi, async (client) => {
+    const dental = await client.query("select count(*)::int as n from public.dental_findings");
+    const people = await client.query("select count(*)::int as n from public.participants");
+    return { dental: dental.rows[0].n, people: people.rows[0].n };
+  });
+  assert(registrasiDental.dental === 0, "registration must not read dental findings");
+  assert(registrasiDental.people === 150, `registration should see 150 students, got ${registrasiDental.people}`);
+
+  const coordinator = await asRole("authenticated", koordinator, async (client) => {
+    const people = await client.query("select count(*)::int as n from public.participants");
+    return people.rows[0].n;
+  });
+  assert(coordinator === 0, "coordinator must not read names");
+
+  const cross = await asRole("authenticated", admin, async (client) => {
+    const rows = await client.query("select count(*)::int as n from public.participants where event_id = $1", [ids.event2]);
+    return rows.rows[0].n;
+  });
+  assert(cross === 0, "event admin must not see another event");
+
+  const fromOther = await asRole("authenticated", petugas2, async (client) => {
+    const rows = await client.query("select count(*)::int as n from public.participants where event_id = $1", [ids.event]);
+    return rows.rows[0].n;
+  });
+  assert(fromOther === 0, "other-event officer must not see SDN students");
+});
+
+await check("direct clinical writes are denied and RPC enforces the station", async () => {
+  await expectError(
+    () =>
+      asRole("authenticated", gigi, (client) =>
+        client.query(
+          `insert into public.dental_findings (examination_id, finding_code, location_type, fdi)
+           values ($1, 'karies', 'gigi', 11)`,
+          [ids.k601gigi.id],
+        ),
+      ),
+    "42501",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", gigi, (client) =>
+        client.query("select public.save_general($1,$2,$3,$4,$5,$6,$7,$8)", [
+          ids.k101umum.id,
+          ids.k101umum.version,
+          randomUUID(),
+          30,
+          130,
+          "keluhan",
+          null,
+          null,
+        ]),
+      ),
+    "42501",
+    "forbidden",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", verifikator, (client) =>
+        client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb)", [
+          ids.k601gigi.id,
+          ids.k601gigi.version,
+          randomUUID(),
+          JSON.stringify({ code: "fraktur", location: "gigi", fdi: 11 }),
+        ]),
+      ),
+    "42501",
+  );
+});
+
+await check("self role change is rejected", async () => {
+  await expectError(
+    () =>
+      asRole("authenticated", admin, (client) =>
+        client.query("select public.add_membership($1,$2,'verifikator',null,'Admin Sintetik')", [ids.event, admin]),
+      ),
+    "42501",
+    "self_membership_forbidden",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", admin, (client) =>
+        client.query("update public.event_memberships set role = 'verifikator' where user_id = $1", [admin]),
+      ),
+    "42501",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", gigi, (client) =>
+        client.query("select public.add_membership($1,$2,'admin',null,'Siapa')", [ids.event, outsider]),
+      ),
+    "42501",
+  );
+});
+
+await check("showcase dmft matches the clinical scenario", async () => {
+  const row = await withClient(async (client) => {
+    const result = await client.query(
+      `select m.index_status, m.dmft_d, m.dmft_m, m.dmft_f, m.dmft_total, m.perm_d, m.perm_m, m.perm_f, m.perm_total
+       from public.dental_exam_meta m
+       join public.examinations e on e.id = m.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    return result.rows[0];
+  });
+  assert(row.index_status === "lengkap", JSON.stringify(row));
+  assert(Number(row.dmft_d) === 2 && Number(row.dmft_m) === 1 && Number(row.dmft_f) === 0 && Number(row.dmft_total) === 3, JSON.stringify(row));
+  assert(Number(row.perm_d) === 2 && Number(row.perm_m) === 0 && Number(row.perm_f) === 1 && Number(row.perm_total) === 3, JSON.stringify(row));
+});
+
+await check("partial and unexamined charts are not definitive indexes", async () => {
+  const partial = await withClient(async (client) => {
+    const result = await client.query(
+      `select m.index_status, m.dmft_total
+       from public.dental_exam_meta m
+       join public.examinations e on e.id = m.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K1-04'`,
+    );
+    return result.rows[0];
+  });
+  assert(partial.index_status === "parsial" && partial.dmft_total == null, JSON.stringify(partial));
+  const untouched = await withClient(async (client) => {
+    const result = await client.query(
+      `select e.status, e.outcome
+       from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K1-01'`,
+    );
+    return result.rows;
+  });
+  assert(untouched.length === 4, "four station rows");
+  assert(untouched.every((row) => row.status === "belum_diperiksa" && row.outcome === "belum_dinilai"), JSON.stringify(untouched));
+});
+
+await check("root remnant counts as decayed and physiological loss does not count as missing", async () => {
+  const result = await asRole("authenticated", gigi, async (client) => {
+    const saved = await client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb) as result", [
+      ids.k601gigi.id,
+      ids.k601gigi.version,
+      randomUUID(),
+      JSON.stringify({ code: "sisa_akar", location: "gigi", fdi: 17 }),
+    ]);
+    await client.query("select public.save_tooth_status($1,$2,$3,$4,$5)", [
+      ids.k601gigi.id,
+      saved.rows[0].result.version,
+      randomUUID(),
+      55,
+      "hilang_fisiologis",
+    ]);
+    const index = await client.query(
+      `select dmft_m, perm_d, perm_total, index_status from public.dental_exam_meta where examination_id = $1`,
+      [ids.k601gigi.id],
+    );
+    return index.rows[0];
+  });
+  assert(result.index_status === "lengkap", JSON.stringify(result));
+  assert(Number(result.perm_d) === 1, JSON.stringify(result));
+  assert(Number(result.dmft_m) === 0, JSON.stringify(result));
+});
+
+await check("conflicting tooth status, duplicate finding, bad visus, and bad hearing are rejected", async () => {
+  await expectError(
+    () =>
+      asRole("authenticated", gigi, (client) =>
+        client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb)", [
+          ids.k201gigi.id,
+          ids.k201gigi.version,
+          randomUUID(),
+          JSON.stringify({ code: "karies", location: "gigi", fdi: 21 }),
+        ]),
+      ),
+    "23514",
+    "tooth_status_conflict",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", gigi, (client) =>
+        client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb)", [
+          ids.k201gigi.id,
+          ids.k201gigi.version,
+          randomUUID(),
+          JSON.stringify({ code: "karies", location: "gigi", fdi: 16 }),
+        ]),
+      ),
+    "23505",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", ids.users["petugas-mata@si-rikkes.invalid"], async (client) => {
+        const exam = await client.query(
+          `select e.id, e.version from public.examinations e
+           join public.participants p on p.id = e.participant_id
+           join public.event_stations s on s.id = e.station_id
+           where p.participant_no = 'K6-01' and s.code = 'mata'`,
+        );
+        await client.query("select public.upsert_eye($1,$2,$3,$4::jsonb)", [
+          exam.rows[0].id,
+          exam.rows[0].version,
+          randomUUID(),
+          JSON.stringify({ visus_od: "bagus", visus_os: "6/6", refraction_performed: false }),
+        ]);
+      }),
+    "23514",
+  );
+  await expectError(
+    () =>
+      asRole("authenticated", ids.users["petugas-tht@si-rikkes.invalid"], async (client) => {
+        const exam = await client.query(
+          `select e.id, e.version from public.examinations e
+           join public.participants p on p.id = e.participant_id
+           join public.event_stations s on s.id = e.station_id
+           where p.participant_no = 'K4-01' and s.code = 'tht'`,
+        );
+        await client.query("select public.upsert_ent($1,$2,$3,$4::jsonb)", [
+          exam.rows[0].id,
+          exam.rows[0].version,
+          randomUUID(),
+          JSON.stringify({ hearing_performed: false, hearing_impression: "normal", findings: [] }),
+        ]);
+      }),
+    "23514",
+  );
+});
+
+await check("idempotent retry does not duplicate a finding and a stale version conflicts", async () => {
+  const mutation = randomUUID();
+  const outcome = await asRole("authenticated", gigi, async (client) => {
+    const first = await client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb) as result", [
+      ids.k201gigi.id,
+      ids.k201gigi.version,
+      mutation,
+      JSON.stringify({ code: "fraktur", location: "gigi", fdi: 11 }),
+    ]);
+    const second = await client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb) as result", [
+      ids.k201gigi.id,
+      ids.k201gigi.version,
+      mutation,
+      JSON.stringify({ code: "fraktur", location: "gigi", fdi: 11 }),
+    ]);
+    const count = await client.query(
+      `select count(*)::int as n from public.dental_findings
+       where examination_id = $1 and finding_code = 'fraktur' and fdi = 11`,
+      [ids.k201gigi.id],
+    );
+    return { first: first.rows[0].result, second: second.rows[0].result, count: count.rows[0].n };
+  });
+  assert(outcome.first.idempotent === false, JSON.stringify(outcome.first));
+  assert(outcome.second.idempotent === true, JSON.stringify(outcome.second));
+  assert(outcome.first.version === outcome.second.version, "retry must keep the same version");
+  assert(outcome.count === 1, `expected 1 fraktur, got ${outcome.count}`);
+});
+
+await check("stale version is rejected after a real save", async () => {
+  await asRole("authenticated", gigi, async (client) => {
+    const saved = await client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb) as result", [
+      ids.k201gigi.id,
+      ids.k201gigi.version,
+      randomUUID(),
+      JSON.stringify({ code: "fraktur", location: "gigi", fdi: 12 }),
+    ]);
+    assert(saved.rows[0].result.version === ids.k201gigi.version + 1, JSON.stringify(saved.rows[0].result));
+    await expectError(
+      () =>
+        client.query("select public.save_dental_finding($1,$2,$3,$4::jsonb)", [
+          ids.k201gigi.id,
+          ids.k201gigi.version,
+          randomUUID(),
+          JSON.stringify({ code: "fraktur", location: "gigi", fdi: 13 }),
+        ]),
+      "40001",
+    );
+  });
+});
+
+await check("deleting one finding keeps the others and explicit normal does not erase caries", async () => {
+  await asRole("authenticated", gigi, async (client) => {
+    const before = await client.query(
+      `select id, finding_code from public.dental_findings where examination_id = $1 and fdi = 16 order by finding_code`,
+      [ids.k201gigi.id],
+    );
+    const plak = before.rows.find((row) => row.finding_code === "plak");
+    assert(plak, "plak on 16 should exist");
+    const removed = await client.query("select public.delete_dental_finding($1,$2,$3) as result", [
+      plak.id,
+      ids.k201gigi.version,
+      randomUUID(),
+    ]);
+    const after = await client.query(
+      `select finding_code from public.dental_findings where examination_id = $1 and fdi = 16`,
+      [ids.k201gigi.id],
+    );
+    assert(after.rows.some((row) => row.finding_code === "karies"), "karies must remain");
+    assert(!after.rows.some((row) => row.finding_code === "plak"), "plak must be gone");
+    const marked = await client.query("select public.record_explicit_normal($1,$2,$3,$4::int[]) as result", [
+      ids.k201gigi.id,
+      removed.rows[0].result.version,
+      randomUUID(),
+      [16, 12],
+    ]);
+    assert(marked.rows[0].result.ok === true, JSON.stringify(marked.rows[0].result));
+    const still = await client.query(
+      `select count(*)::int as n from public.dental_findings
+       where examination_id = $1 and finding_code = 'karies' and fdi = 16`,
+      [ids.k201gigi.id],
+    );
+    assert(still.rows[0].n === 1, "explicit normal removed a finding");
+    const tooth = await client.query(
+      `select presence from public.dental_tooth_status where examination_id = $1 and fdi = 12`,
+      [ids.k201gigi.id],
+    );
+    assert(tooth.rows[0].presence === "ada", JSON.stringify(tooth.rows));
+  });
+});
+
+await check("a clinical edit clears verification and impossible measurements are rejected", async () => {
+  const verified = await asRole("authenticated", gigi, async (client) => {
+    await client.query("select public.set_oral_hygiene($1,$2,$3,$4)", [
+      ids.k601gigi.id,
+      ids.k601gigi.version,
+      randomUUID(),
+      "baik",
+    ]);
+    const row = await client.query("select verified_at from public.examinations where id = $1", [ids.k601gigi.id]);
+    return row.rows[0].verified_at;
+  });
+  assert(verified == null, "verification should clear after an edit");
+  await expectError(
+    () =>
+      asRole("authenticated", umum, (client) =>
+        client.query("select public.save_general($1,$2,$3,$4,$5,$6,$7,$8)", [
+          ids.k101umum.id,
+          ids.k101umum.version,
+          randomUUID(),
+          0,
+          140,
+          "keluhan",
+          null,
+          null,
+        ]),
+      ),
+    "23514",
+  );
+});
+
+await check("saving umum does not change dental findings", async () => {
+  const result = await asRole("authenticated", umum, async (client) => {
+    await client.query("reset role");
+    const before = await client.query(
+      `select count(*)::int as n from public.dental_findings f
+       join public.examinations e on e.id = f.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    await client.query("select set_config('request.jwt.claim.sub', $1, true)", [umum]);
+    await client.query("set local role authenticated");
+    const exam = await client.query(
+      `select e.id, e.version from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K2-01' and s.code = 'umum'`,
+    );
+    await client.query("select public.save_general($1,$2,$3,$4,$5,$6,$7,$8)", [
+      exam.rows[0].id,
+      exam.rows[0].version,
+      randomUUID(),
+      28.4,
+      124,
+      "Sakit gigi sejak kemarin",
+      "Kesadaran baik",
+      null,
+    ]);
+    await client.query("reset role");
+    const after = await client.query(
+      `select count(*)::int as n from public.dental_findings f
+       join public.examinations e on e.id = f.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    const complaint = await client.query(
+      `select complaint from public.general_results g
+       join public.examinations e on e.id = g.examination_id
+       where e.id = $1`,
+      [exam.rows[0].id],
+    );
+    return { before: before.rows[0].n, after: after.rows[0].n, complaint: complaint.rows[0].complaint };
+  });
+  assert(result.before === result.after, `dental findings changed from ${result.before} to ${result.after}`);
+  assert(result.complaint === "Sakit gigi sejak kemarin", result.complaint);
+});
+
+await check("dashboard counts and name lists follow the role", async () => {
+  const dash = await asRole("authenticated", koordinator, async (client) => {
+    const result = await client.query("select public.dashboard_aggregate($1::uuid) as result", [ids.event]);
+    return result.rows[0].result;
+  });
+  assert(dash.registered === 150, JSON.stringify(dash.registered));
+  assert(dash.incomplete > 0 && dash.complete_all > 0, JSON.stringify(dash));
+  assert(dash.ready_to_print > 0, "expected some approved reports");
+  assert(!JSON.stringify(dash).includes("Siswa Sintetik"), "aggregate payload contains a name");
+  const karies = dash.findings.find((row) => row.station === "gigi" && row.code === "karies");
+  assert(karies && karies.denominator >= karies.numerator && karies.denominator > 0, JSON.stringify(karies));
+  await expectError(
+    () => asRole("authenticated", koordinator, (client) => client.query("select * from public.incomplete_participants($1::uuid)", [ids.event])),
+    "42501",
+  );
+  const missingForGigi = await asRole("authenticated", gigi, async (client) => {
+    const rows = await client.query("select participant_no, missing_stations from public.incomplete_participants($1::uuid)", [ids.event]);
+    return rows.rows;
+  });
+  const k102 = missingForGigi.find((row) => row.participant_no === "K1-02");
+  assert(k102, "K1-02 should be missing dental");
+  assert(k102.missing_stations.length === 1 && k102.missing_stations[0] === "gigi", JSON.stringify(k102));
+  const missingForUmum = await asRole("authenticated", umum, async (client) => {
+    const rows = await client.query(
+      "select participant_no from public.incomplete_participants($1::uuid) where participant_no = 'K1-02'",
+      [ids.event],
+    );
+    return rows.rowCount;
+  });
+  assert(missingForUmum === 0, "general station is already finished for K1-02");
+});
+
+await check("print and export are role gated", async () => {
+  const printed = await asRole("authenticated", cetak, async (client) => {
+    const result = await client.query("select public.record_print($1,$2) as result", [ids.event, ids.k601]);
+    return result.rows[0].result;
+  });
+  assert(printed.status === "reprinted", JSON.stringify(printed));
+  await expectError(
+    () => asRole("authenticated", cetak, (client) => client.query("select public.record_print($1,$2)", [ids.event, ids.k101])),
+    "42501",
+    "not_approved",
+  );
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query("select public.record_print($1,$2)", [ids.event, ids.k601])),
+    "42501",
+  );
+  const unverified = await asRole("authenticated", cetak, async (client) => {
+    const rows = await client.query(
+      `select count(*)::int as n
+       from public.dental_findings f
+       join public.examinations e on e.id = f.examination_id
+       where e.verified_at is null`,
+    );
+    return rows.rows[0].n;
+  });
+  assert(unverified === 0, `print officer saw ${unverified} unverified findings`);
+  await expectError(
+    () => asRole("authenticated", koordinator, (client) => client.query("select public.record_export($1,'individual')", [ids.event])),
+    "42501",
+  );
+  const exportId = await asRole("authenticated", koordinator, async (client) => {
+    const result = await client.query("select public.record_export($1,'aggregate') as id", [ids.event]);
+    return result.rows[0].id;
+  });
+  assert(exportId, "aggregate export was not recorded");
+});
+
+await check("import rejects duplicates and stores a QR without the name", async () => {
+  const rejected = await asRole("authenticated", admin, async (client) => {
+    const result = await client.query("select public.commit_participant_import($1,$2::jsonb) as result", [
+      ids.event,
+      JSON.stringify([{ line: 2, full_name: "Siswa Sintetik K1-01", class_name: "1", participant_no: "K1-01", group_code: "A", sex: "L" }]),
+    ]);
+    return result.rows[0].result;
+  });
+  assert(rejected.ok === false, JSON.stringify(rejected));
+  const created = await asRole("authenticated", admin, async (client) => {
+    const result = await client.query("select public.commit_participant_import($1,$2::jsonb) as result", [
+      ids.event,
+      JSON.stringify([{ line: 2, full_name: "Siswa Tambahan Uji", class_name: "1", participant_no: "Z9-01", group_code: "A", sex: "P", birth_date: "2018-05-05" }]),
+    ]);
+    const row = await client.query("select full_name, qr_token from public.participants where participant_no = 'Z9-01'");
+    return { result: result.rows[0].result, row: row.rows[0] };
+  });
+  assert(created.result.ok === true, JSON.stringify(created.result));
+  assert(/^[0-9a-f]{32}$/.test(created.row.qr_token), created.row.qr_token);
+  assert(!created.row.qr_token.includes("siswa"), created.row.qr_token);
+  await expectError(
+    () =>
+      asRole("authenticated", registrasi, (client) =>
+        client.query("select public.commit_participant_import($1,$2::jsonb)", [ids.event, "[]"]),
+      ),
+    "42501",
+  );
+});
+
+await check("cohort size, groups, and QR shape", async () => {
+  const summary = await withClient(async (client) => {
+    const people = await client.query(
+      `select count(*)::int as n from public.participants p
+       join public.events e on e.id = p.event_id
+       where e.school_name = 'SDN 02 Tanjungpinang Kota'`,
+    );
+    const exams = await client.query(
+      `select count(*)::int as n from public.examinations e
+       join public.events ev on ev.id = e.event_id
+       where ev.school_name = 'SDN 02 Tanjungpinang Kota'`,
+    );
+    const groups = await client.query(
+      `select g.code, count(*)::int as n
+       from public.participants p
+       join public.event_groups g on g.id = p.group_id
+       where p.event_id = $1
+       group by g.code order by g.code`,
+      [ids.event],
+    );
+    const qr = await client.query(
+      `select bool_and(qr_token ~ '^[0-9a-f]{32}$') as hex,
+              bool_or(position(lower(full_name) in qr_token) > 0) as name_inside
+       from public.participants where event_id = $1`,
+      [ids.event],
+    );
+    const bmi = await client.query(
+      `select bmi from public.general_results g
+       join public.examinations e on e.id = g.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    return { people: people.rows[0].n, exams: exams.rows[0].n, groups: groups.rows, qr: qr.rows[0], bmi: bmi.rows[0].bmi };
+  });
+  assert(summary.people === 150, String(summary.people));
+  assert(summary.exams === 600, String(summary.exams));
+  const byGroup = Object.fromEntries(summary.groups.map((row) => [row.code, row.n]));
+  assert(byGroup.A === 38 && byGroup.B === 37 && byGroup.C === 38 && byGroup.D === 37, JSON.stringify(byGroup));
+  assert(summary.qr.hex === true && summary.qr.name_inside === false, JSON.stringify(summary.qr));
+  assert(Number(summary.bmi) === 18.47, String(summary.bmi));
+});
+
+await check("other-event admin cannot be used to read this event's dashboard", async () => {
+  await expectError(
+    () => asRole("authenticated", admin2, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
+    "42501",
+  );
+});
+
+console.log(`\nDB tests: ${passed} passed, ${failed} failed`);
+if (failed > 0) {
+  console.error(failures.join("\n"));
+  process.exit(1);
+}

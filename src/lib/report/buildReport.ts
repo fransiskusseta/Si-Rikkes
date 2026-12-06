@@ -1,0 +1,344 @@
+import { sextantLabel, siteLabel, toothLayLabel } from "../clinical/fdi";
+import type { StationCode } from "../clinical/merge";
+import { countsAsNormal } from "../clinical/validation";
+import {
+  ENT_LABEL,
+  EYE_LABEL,
+  FINDING_LABEL,
+  HYGIENE_LABEL,
+  LESION_LABEL,
+  MALOC_LABEL,
+  RECOMMENDATION_LABEL,
+  STATION_TITLE,
+} from "./labels";
+
+export interface ReportEvent {
+  name: string;
+  eventDate: string;
+  location: string;
+  institutionName: string;
+  schoolName: string | null;
+}
+
+export interface ReportTooth {
+  fdi: number;
+  presence: string;
+}
+
+export interface ReportDentalFinding {
+  code: string;
+  location: string;
+  fdi?: number | null;
+  sextant?: string | null;
+  site?: string | null;
+  fillingHasCaries?: boolean | null;
+  hygiene?: string | null;
+  malocclusion?: string | null;
+  lesion?: string | null;
+  detail?: string | null;
+}
+
+export interface ReportExam {
+  code: StationCode;
+  required: boolean;
+  status: "belum_diperiksa" | "dalam_proses" | "selesai" | "tidak_dilakukan" | "tidak_ada_baris";
+  outcome: "belum_dinilai" | "normal" | "kelainan" | "tidak_diperiksa" | null;
+  normalExplicit: boolean;
+  verified: boolean;
+  verifierName: string | null;
+  recommendation: string | null;
+  notDoneReason: string | null;
+  general?: {
+    weightKg: number | null;
+    heightCm: number | null;
+    bmi: number | null;
+    complaint: string | null;
+    physical: string | null;
+    other: string | null;
+  } | null;
+  dental?: {
+    teeth: ReportTooth[];
+    findings: ReportDentalFinding[];
+    indexStatus: "tidak_tersedia" | "parsial" | "lengkap";
+    dmft: { d: number; m: number; f: number; total: number } | null;
+    DMFT: { d: number; m: number; f: number; total: number } | null;
+    indexNote: string | null;
+  } | null;
+  ent?: {
+    hearingPerformed: boolean;
+    hearingMethod: string | null;
+    hearingRight: string | null;
+    hearingLeft: string | null;
+    hearingImpression: "tidak_dilakukan" | "normal" | "kelainan";
+    notes: string | null;
+    findings: { code: string; side: string; detail: string | null }[];
+  } | null;
+  eye?: {
+    method: string | null;
+    distanceM: number | null;
+    correction: string | null;
+    visusOd: string | null;
+    visusOs: string | null;
+    refractionPerformed: boolean;
+    refractionOd: string | null;
+    refractionOs: string | null;
+    notes: string | null;
+    findings: { code: string; side: string; detail: string | null }[];
+  } | null;
+}
+
+export interface ReportStudent {
+  participantNo: string;
+  fullName: string;
+  className: string;
+  classSort: number;
+  groupCode: string;
+  sex: string;
+  exams: ReportExam[];
+}
+
+export interface ReportSection {
+  code: StationCode;
+  title: string;
+  /** Visible status. The word Normal is used only for an explicit, verified normal result. */
+  stateLabel: string;
+  lines: string[];
+}
+
+export interface ReportSheet {
+  participantNo: string;
+  fullName: string;
+  className: string;
+  classSort: number;
+  groupCode: string;
+  continued: boolean;
+  sections: ReportSection[];
+  showDisclaimer: boolean;
+}
+
+export interface BuiltReport {
+  student: ReportStudent;
+  sheets: ReportSheet[];
+}
+
+const PRESENCE_LABEL: Record<string, string> = {
+  ada: "ada",
+  belum_erupsi: "belum erupsi",
+  hilang_karies: "hilang karena karies",
+  hilang_fisiologis: "tanggal fisiologis",
+  hilang_lain: "hilang karena sebab lain",
+  persistensi: "persistensi",
+  gangguan_erupsi: "gangguan erupsi",
+};
+
+export function sortStudents<T extends { classSort: number; participantNo: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => a.classSort - b.classSort || a.participantNo.localeCompare(b.participantNo, "en"));
+}
+
+function stateLabel(exam: ReportExam): string {
+  if (exam.status === "belum_diperiksa" || exam.status === "tidak_ada_baris") return "Belum diperiksa";
+  if (exam.status === "dalam_proses") return "Pemeriksaan belum selesai";
+  if (exam.status === "tidak_dilakukan") return "Tidak dilakukan";
+  if (!exam.verified) return "Menunggu pengesahan";
+  if (countsAsNormal(exam)) {
+    if (exam.code === "tht" && exam.ent && exam.ent.hearingImpression !== "normal") {
+      return "Bagian yang diperiksa: normal";
+    }
+    return "Normal";
+  }
+  if (exam.status === "selesai" && exam.outcome === "kelainan") return "Ada temuan";
+  return "Belum dinilai";
+}
+
+function dentalLine(finding: ReportDentalFinding): string {
+  const name = FINDING_LABEL[finding.code] ?? finding.code;
+  if (finding.code === "tambalan") {
+    const caries = finding.fillingHasCaries ? "dengan karies aktif" : "tanpa karies aktif";
+    return `${name} (${caries}) pada ${toothLayLabel(finding.fdi ?? 0)}`;
+  }
+  if (finding.code === "kebersihan_mulut") {
+    return `Kebersihan mulut: ${HYGIENE_LABEL[finding.hygiene ?? ""] ?? finding.hygiene}`;
+  }
+  if (finding.code === "maloklusi") {
+    const where = finding.sextant ? sextantLabel(finding.sextant) : "menyeluruh";
+    return `Maloklusi (${MALOC_LABEL[finding.malocclusion ?? ""] ?? finding.malocclusion}) pada ${where}`;
+  }
+  if (finding.code === "kelainan_mukosa") {
+    return `Kelainan mukosa (${LESION_LABEL[finding.lesion ?? ""] ?? finding.lesion}) di ${siteLabel(finding.site ?? "")}`;
+  }
+  if (finding.location === "gigi" && finding.fdi != null) return `${name} pada ${toothLayLabel(finding.fdi)}`;
+  if (finding.location === "sextant" && finding.sextant) return `${name} pada ${sextantLabel(finding.sextant)}`;
+  if (finding.location === "anatomis" && finding.site) return `${name} di ${siteLabel(finding.site)}`;
+  if (finding.location === "menyeluruh") return `${name} (menyeluruh)`;
+  return name;
+}
+
+function sectionLines(exam: ReportExam): string[] {
+  if (exam.status === "belum_diperiksa" || exam.status === "tidak_ada_baris") {
+    return ["Pos ini belum diperiksa. Jangan diartikan sebagai tidak ada kelainan."];
+  }
+  if (exam.status === "dalam_proses") {
+    return ["Pemeriksaan belum selesai. Hasil belum dapat disimpulkan."];
+  }
+  if (exam.status === "tidak_dilakukan") {
+    return [`Tidak dilakukan. Alasan: ${exam.notDoneReason ?? "tidak dicatat"}.`];
+  }
+  if (!exam.verified) {
+    return ["Hasil sudah diisi tetapi belum disahkan. Jangan disimpulkan sebelum pengesahan."];
+  }
+
+  const lines: string[] = [];
+  if (exam.code === "umum" && exam.general) {
+    const g = exam.general;
+    if (g.weightKg != null) lines.push(`Berat badan: ${g.weightKg} kg`);
+    if (g.heightCm != null) lines.push(`Tinggi badan: ${g.heightCm} cm`);
+    if (g.bmi != null) lines.push(`BMI: ${g.bmi} (tanpa klasifikasi status gizi otomatis)`);
+    else lines.push("BMI tidak dihitung karena berat atau tinggi belum lengkap.");
+    if (g.complaint) lines.push(`Keluhan: ${g.complaint}`);
+    if (g.physical) lines.push(`Pemeriksaan fisik: ${g.physical}`);
+    if (g.other) lines.push(`Temuan lain: ${g.other}`);
+  }
+  if (exam.code === "gigi" && exam.dental) {
+    const missing = exam.dental.teeth.filter((tooth) => tooth.presence !== "ada");
+    for (const tooth of missing) {
+      lines.push(`${toothLayLabel(tooth.fdi)}: ${PRESENCE_LABEL[tooth.presence] ?? tooth.presence}`);
+    }
+    if (exam.dental.findings.length === 0) lines.push("Tidak ada temuan gigi yang dicatat.");
+    for (const finding of exam.dental.findings) lines.push(dentalLine(finding));
+    if (exam.dental.indexStatus === "lengkap" && exam.dental.dmft && exam.dental.DMFT) {
+      lines.push(
+        `dmft (gigi susu): d=${exam.dental.dmft.d} m=${exam.dental.dmft.m} f=${exam.dental.dmft.f} jumlah=${exam.dental.dmft.total}`,
+      );
+      lines.push(
+        `DMFT (gigi tetap): D=${exam.dental.DMFT.d} M=${exam.dental.DMFT.m} F=${exam.dental.DMFT.f} jumlah=${exam.dental.DMFT.total}`,
+      );
+    } else if (exam.dental.indexStatus === "parsial") {
+      lines.push("Indeks dmft/DMFT: tidak tersedia (pemeriksaan gigi parsial).");
+    } else {
+      lines.push("Indeks dmft/DMFT: tidak tersedia.");
+    }
+    if (exam.dental.indexNote) lines.push(exam.dental.indexNote);
+  }
+  if (exam.code === "tht" && exam.ent) {
+    const hearing = exam.ent;
+    if (!hearing.hearingPerformed || hearing.hearingImpression === "tidak_dilakukan") {
+      lines.push("Pendengaran: Tidak dilakukan.");
+    } else if (hearing.hearingImpression === "normal") {
+      lines.push(
+        `Pendengaran (${hearing.hearingMethod}): Normal. Kanan ${hearing.hearingRight}. Kiri ${hearing.hearingLeft}.`,
+      );
+    } else {
+      lines.push(
+        `Pendengaran (${hearing.hearingMethod ?? "metode tercatat"}): ada temuan. Kanan ${hearing.hearingRight ?? "-"}. Kiri ${hearing.hearingLeft ?? "-"}.`,
+      );
+    }
+    for (const finding of hearing.findings) {
+      const label = ENT_LABEL[finding.code] ?? finding.code;
+      lines.push(`${label} (${finding.side})${finding.detail ? `: ${finding.detail}` : ""}`);
+    }
+    if (hearing.notes) lines.push(hearing.notes);
+    if (hearing.findings.length === 0 && hearing.hearingImpression !== "kelainan") {
+      lines.push("Tidak ada kelainan yang dicatat pada bagian THT yang diperiksa.");
+    }
+  }
+  if (exam.code === "mata" && exam.eye) {
+    const eye = exam.eye;
+    lines.push(`Visus OD (kanan): ${eye.visusOd ?? "tidak dicatat"}`);
+    lines.push(`Visus OS (kiri): ${eye.visusOs ?? "tidak dicatat"}`);
+    if (eye.method) lines.push(`Metode: ${eye.method}${eye.distanceM ? `, jarak ${eye.distanceM} m` : ""}`);
+    if (eye.correction) lines.push(`Koreksi: ${eye.correction === "dengan_koreksi" ? "dengan koreksi" : "tanpa koreksi"}`);
+    if (!eye.refractionPerformed) lines.push("Pemeriksaan refraksi: tidak dilakukan.");
+    else lines.push(`Refraksi OD ${eye.refractionOd ?? "-"}, OS ${eye.refractionOs ?? "-"}.`);
+    for (const finding of eye.findings) {
+      lines.push(`${EYE_LABEL[finding.code] ?? finding.code} (${finding.side})${finding.detail ? `: ${finding.detail}` : ""}`);
+    }
+    lines.push("Tidak ada program pembagian kacamata pada kegiatan ini.");
+    if (eye.notes) lines.push(eye.notes);
+  }
+  if (exam.recommendation) {
+    lines.push(`Anjuran: ${RECOMMENDATION_LABEL[exam.recommendation] ?? exam.recommendation}`);
+  }
+  if (exam.verifierName) lines.push(`Disahkan: ${exam.verifierName}`);
+  if (lines.length === 0) lines.push("Tidak ada rincian tambahan.");
+  return lines;
+}
+
+export function buildSections(exams: ReportExam[]): ReportSection[] {
+  const order: StationCode[] = ["umum", "gigi", "tht", "mata"];
+  return order.map((code) => {
+    const exam = exams.find((item) => item.code === code) ?? {
+      code,
+      required: true,
+      status: "tidak_ada_baris" as const,
+      outcome: null,
+      normalExplicit: false,
+      verified: false,
+      verifierName: null,
+      recommendation: null,
+      notDoneReason: null,
+    };
+    return {
+      code,
+      title: STATION_TITLE[code],
+      stateLabel: stateLabel(exam),
+      lines: sectionLines(exam),
+    };
+  });
+}
+
+function estimateLines(sections: ReportSection[]): number {
+  return 8 + sections.reduce((sum, section) => sum + 2 + section.lines.length, 0);
+}
+
+/** Split a long dental section so each physical sheet can carry the student identity. */
+export function paginateStudent(student: ReportStudent): ReportSheet[] {
+  const sections = buildSections(student.exams);
+  const base = {
+    participantNo: student.participantNo,
+    fullName: student.fullName,
+    className: student.className,
+    classSort: student.classSort,
+    groupCode: student.groupCode,
+  };
+  if (estimateLines(sections) <= 46) {
+    return [{ ...base, continued: false, sections, showDisclaimer: true }];
+  }
+  const dental = sections.find((section) => section.code === "gigi");
+  const sheets: ReportSheet[] = [];
+  const firstLines = dental ? dental.lines.slice(0, 8) : [];
+  const restLines = dental ? dental.lines.slice(8) : [];
+  sheets.push({
+    ...base,
+    continued: false,
+    showDisclaimer: restLines.length === 0,
+    sections: sections.map((section) =>
+      section.code === "gigi" ? { ...section, lines: firstLines.length > 0 ? firstLines : ["Lihat halaman lanjutan."] } : section,
+    ),
+  });
+  for (let i = 0; i < restLines.length; i += 18) {
+    const chunk = restLines.slice(i, i + 18);
+    const last = i + 18 >= restLines.length;
+    sheets.push({
+      ...base,
+      continued: true,
+      showDisclaimer: last,
+      sections: [
+        {
+          code: "gigi",
+          title: "Gigi dan mulut (lanjutan)",
+          stateLabel: dental?.stateLabel ?? "Belum dinilai",
+          lines: chunk,
+        },
+        ...(last ? [] : []),
+      ],
+    });
+  }
+  return sheets;
+}
+
+export function buildReports(eventStudents: ReportStudent[]): BuiltReport[] {
+  return sortStudents(eventStudents).map((student) => ({
+    student,
+    sheets: paginateStudent(student),
+  }));
+}

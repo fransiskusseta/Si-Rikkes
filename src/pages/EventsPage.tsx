@@ -1,0 +1,63 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { supabase } from "../lib/supabase";
+
+interface EventRow { id: string; name: string; event_date: string; location: string; status: string }
+
+export function EventsPage() {
+  const navigate = useNavigate();
+  const [rows, setRows] = useState<EventRow[]>([]);
+  const [name, setName] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function load() {
+    const { data, error } = await supabase!.from("events").select("id, name, event_date, location, status").order("event_date");
+    if (error) setMessage(error.message);
+    else setRows(data as EventRow[]);
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  return (
+    <main>
+      <header className="app-header">
+        <strong>SI-RIKKES</strong>
+        <button type="button" className="secondary" onClick={() => supabase?.auth.signOut().then(() => navigate("/"))}>Keluar</button>
+      </header>
+      <div className="card">
+        <h1>Kegiatan</h1>
+        {rows.length === 0 && <p>Belum ada kegiatan pada akun ini. Admin yang sudah punya kegiatan dapat membuat kegiatan baru. Admin pertama ditambahkan lewat SQL oleh pemilik proyek.</p>}
+        <ul>
+          {rows.map((row) => (
+            <li key={row.id}><Link to={`/kegiatan/${row.id}`}>{row.name}</Link> · {row.event_date} · {row.location} · {row.status}</li>
+          ))}
+        </ul>
+      </div>
+      <form
+        className="card"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const { data, error } = await supabase!.rpc("create_event", {
+            p_name: name,
+            p_activity_kind: "sekolah",
+            p_location: "Belum diisi",
+            p_event_date: new Date().toISOString().slice(0, 10),
+            p_institution_name: "Rumkital Dr. Midiyato Suratani",
+            p_school_name: name,
+            p_notes: null,
+          });
+          if (error) setMessage(error.message);
+          else {
+            setMessage("Kegiatan tersimpan.");
+            navigate(`/kegiatan/${data as string}`);
+          }
+        }}
+      >
+        <h2>Kegiatan baru</h2>
+        <label>Nama<input value={name} onChange={(event) => setName(event.target.value)} required minLength={3} /></label>
+        <button type="submit">Buat draf</button>
+        {message && <p>{message}</p>}
+      </form>
+    </main>
+  );
+}
