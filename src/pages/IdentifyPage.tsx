@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
-import { authToken, errorText, rpc } from "../lib/api";
-import { findCachedStudent, rosterPromise } from "../lib/sessionCache";
+import { errorText, rpc } from "../lib/api";
+import { findCachedStudent, rosterReady } from "../lib/sessionCache";
 import { useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import {
   cameraErrorMessage,
@@ -14,7 +14,6 @@ import {
   SCAN_INTERVAL_MS,
   shouldAcceptToken,
 } from "../lib/qrScan";
-import { supabase } from "../lib/supabase";
 
 interface Hit {
   id: string;
@@ -58,21 +57,11 @@ export function IdentifyPage() {
       setMessage("Masukkan nomor peserta atau token QR yang valid.");
       return;
     }
-    if (!supabase) {
-      setMessage("Supabase belum dikonfigurasi.");
-      return;
-    }
-    const token = await authToken();
-    if (!token) {
-      setMessage(errorText({ code: "401", message: "session_missing" }));
-      return;
-    }
     setSearching(true);
     setMessage("Mencari…");
     try {
-      const roster = await rosterPromise(eventId);
-      const cached = roster ? findCachedStudent(eventId, value) : undefined;
-      if (roster && !cached) {
+      const cached = findCachedStudent(eventId, value);
+      if (!cached && !hex && rosterReady(eventId)) {
         if (viewEpoch() !== seen) return;
         setMessage("Tidak ditemukan pada kegiatan ini.");
         return;

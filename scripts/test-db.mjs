@@ -30,6 +30,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206150000_ent_tap_findings.sql");
   psqlFile("supabase/migrations/20261206160000_atomic_station_save.sql");
   psqlFile("supabase/migrations/20261206170000_find_participant.sql");
+  psqlFile("supabase/migrations/20261206180000_one_round_trip.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -803,8 +804,8 @@ await check("THT save stores findings and Ada kelainan together, including expli
         tonsil_kiri: "3",
       },
     };
-    await client.query(
-      "select public.save_station_visit($1,$2,$3,'kelainan',$4,false,$5::jsonb)",
+    const savedVisit = await client.query(
+      "select public.save_station_visit($1,$2,$3,'kelainan',$4,false,$5::jsonb) as result",
       [exam.id, exam.version, randomUUID(), "Rujuk untuk evaluasi tonsil. Rujuk untuk pembersihan serumen obturan", JSON.stringify(payload)],
     );
     const row = (await client.query(
@@ -819,7 +820,7 @@ await check("THT save stores findings and Ada kelainan together, including expli
       "select code, side from public.ent_findings where examination_id = $1 order by code, side",
       [exam.id],
     )).rows;
-    return { rejected, row, findings };
+    return { rejected, row, findings, result: savedVisit.rows[0].result };
   });
   assert(saved.rejected, "a mismatched station must not commit");
   assert(saved.row.status === "selesai" && saved.row.outcome === "kelainan", JSON.stringify(saved.row));
@@ -830,6 +831,47 @@ await check("THT save stores findings and Ada kelainan together, including expli
   assert(saved.findings.some((item) => item.code === "serumen_sumbatan" && item.side === "kiri"), JSON.stringify(saved.findings));
   assert(saved.findings.some((item) => item.code === "tonsil_t1" && item.side === "kanan"), JSON.stringify(saved.findings));
   assert(saved.findings.some((item) => item.code === "tonsil_t3" && item.side === "kiri"), JSON.stringify(saved.findings));
+  assert(saved.result.exam.status === "selesai" && saved.result.exam.anjuran_text.includes("serumen obturan"), JSON.stringify(saved.result.exam));
+  assert(saved.result.exam.ent_findings.some((item) => item.code === "serumen_sumbatan"), JSON.stringify(saved.result.exam.ent_findings));
+});
+
+await check("event bootstrap is one payload and open_station_exam returns the station", async () => {
+  const boot = await asRole("authenticated", umum, (client) => client.query(
+    "select public.event_bootstrap($1) as payload",
+    [ids.event],
+  ));
+  const payload = boot.rows[0].payload;
+  assert(payload.membership.role === "petugas" && payload.membership.station_code === "umum", JSON.stringify(payload.membership));
+  assert(payload.roster.some((row) => row.participant_no === "K2-01" && row.full_name), "roster missing K2-01");
+  assert(!JSON.stringify(payload.roster[0]).includes("qr_token"), "roster must not carry the QR token");
+  assert(payload.dashboard.registered === payload.roster.length, JSON.stringify({ registered: payload.dashboard.registered, roster: payload.roster.length }));
+  assert(Array.isArray(payload.incomplete), "incomplete list missing");
+  const opened = await asRole("authenticated", ids.users["petugas-tht@si-rikkes.invalid"], async (client) => {
+    const person = await client.query(
+      "select id from public.participants where event_id = $1 and participant_no = 'K3-07'",
+      [ids.event],
+    );
+    const first = await client.query("select public.open_station_exam($1, 'tht') as payload", [person.rows[0].id]);
+    const second = await client.query("select public.open_station_exam($1, 'tht') as payload", [person.rows[0].id]);
+    return { first: first.rows[0].payload, second: second.rows[0].payload };
+  });
+  assert(opened.first.ok === true && opened.first.student.participant_no === "K3-07", JSON.stringify(opened.first.student));
+  assert(opened.first.exam.id === opened.second.exam.id, "opening twice must not create a second exam");
+  assert(opened.first.exam.version === opened.second.exam.version, JSON.stringify(opened));
+  await expectError(
+    () => asRole("anon", null, (client) => client.query("select public.event_bootstrap($1)", [ids.event])),
+    "42501",
+  );
+  await expectError(
+    () => asRole("authenticated", umum, async (client) => {
+      const person = await client.query(
+        "select id from public.participants where event_id = $1 and participant_no = 'K3-07'",
+        [ids.event],
+      );
+      return client.query("select public.open_station_exam($1, 'tht')", [person.rows[0].id]);
+    }),
+    "42501",
+  );
 });
 
 await check("find_participant uses the event number and does not leak another event", async () => {
@@ -890,6 +932,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206150000_ent_tap_findings.sql",
     "supabase/migrations/20261206160000_atomic_station_save.sql",
     "supabase/migrations/20261206170000_find_participant.sql",
+    "supabase/migrations/20261206180000_one_round_trip.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

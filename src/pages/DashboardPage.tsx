@@ -1,19 +1,9 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
-import { rpc } from "../lib/api";
+import { readBootstrap, subscribeBootstrap, type EventBootstrap } from "../lib/sessionCache";
 
-interface Dash {
-  registered: number;
-  complete_all: number;
-  ready_to_print: number;
-  incomplete: number;
-  by_station: { code: string; selesai: number; dalam_proses: number; tidak_dilakukan: number; belum: number }[];
-  by_class: { name: string; registered: number; complete: number }[];
-  by_group: { code: string; registered: number; complete: number }[];
-  findings: { station: string; code: string; numerator: number; denominator: number }[];
-  dental_index: { lengkap: number; parsial: number; mean_dmft: number | null; mean_dmft_permanent: number | null };
-}
+type Dash = EventBootstrap["dashboard"];
 
 export function DashboardPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
@@ -22,23 +12,16 @@ export function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const skipList = membership.role === "koordinator" || membership.role === "petugas_cetak";
-      const [dashResult, list] = await Promise.all([
-        rpc("dashboard_aggregate", { p_event_id: eventId }),
-        skipList ? Promise.resolve(null) : rpc("incomplete_participants", { p_event_id: eventId }),
-      ]);
-      if (cancelled) return;
-      if (dashResult.error) {
-        setError(dashResult.error.message);
-        return;
-      }
-      setDash(dashResult.data as unknown as Dash);
-      if (list && !list.error) setMissing(list.data as unknown as typeof missing);
-    })();
-    return () => { cancelled = true; };
-  }, [eventId, membership.role]);
+    const apply = () => {
+      const boot = readBootstrap(eventId);
+      if (!boot) return;
+      setDash(boot.dashboard);
+      setMissing(boot.incomplete ?? []);
+      setError(null);
+    };
+    apply();
+    return subscribeBootstrap(apply);
+  }, [eventId]);
 
   if (error) return <p role="alert">{error}</p>;
   if (!dash) return <p>Memuat progres…</p>;

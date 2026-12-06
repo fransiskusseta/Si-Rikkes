@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { authToken, errorText, userIdFromAccessToken } from "./lib/api";
-import { timed } from "./lib/perf";
-import { cachedEvent, rememberEvent, rememberRoster, trackRosterLoad, type RosterStudent } from "./lib/sessionCache";
+import { errorText, rpc } from "./lib/api";
+import { readBootstrap, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { AggregatePage } from "./pages/AggregatePage";
@@ -93,6 +92,7 @@ function RequireAuth() {
 
 function EventShell() {
   const { eventId } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const [eventName, setEventName] = useState("");
   const [membership, setMembership] = useState<Membership | null>(null);
@@ -106,78 +106,40 @@ function EventShell() {
   });
 
   useEffect(() => {
-    const client = supabase;
-    if (!client || !eventId) return;
-    const known = cachedEvent(eventId);
+    if (!supabase || !eventId) return;
+    const known = readBootstrap(eventId);
     if (known) {
-      setEventName(known.name);
-      setMembership(known.membership);
+      setEventName(known.event.name);
+      setMembership({ role: known.membership.role, stationCode: known.membership.station_code });
       setMissing(false);
-      return;
     }
     let cancelled = false;
-    (async () => {
+    const refresh = async () => {
       const seen = viewEpoch();
-      const token = await authToken();
+      const result = await rpc<EventBootstrap>("event_bootstrap", { p_event_id: eventId });
       if (cancelled || viewEpoch() !== seen) return;
-      if (!token) {
-        if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
+      if (result.error || !result.data?.membership) {
+        if (known) return;
+        if (result.error && isSessionFailure(result.error)) setSessionNote(errorText(result.error));
+        else if (result.error?.message?.includes("forbidden") || result.error?.code === "42501") setMissing(true);
+        else setSessionNote(errorText(result.error));
         return;
       }
-      const userId = userIdFromAccessToken(token);
-      if (!userId) {
-        if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
-        return;
-      }
-      const rosterPromise = trackRosterLoad(eventId, timed("select roster", async () => {
-        const roster = await client.from("participants").select("id, full_name, participant_no, qr_token, sex, birth_date, event_classes(name)").eq("event_id", eventId).setHeader("Authorization", `Bearer ${token}`);
-        if (roster.error || !roster.data) return [];
-        return roster.data.map((row) => {
-          const klass = row.event_classes as { name: string } | { name: string }[] | null;
-          const className = Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "";
-          return {
-            id: String(row.id),
-            fullName: String(row.full_name),
-            participantNo: String(row.participant_no),
-            className,
-            sex: (row.sex as string | null) ?? null,
-            birthDate: (row.birth_date as string | null) ?? null,
-            qrToken: String(row.qr_token),
-          } satisfies RosterStudent;
-        });
-      }));
-      const [eventResult, memberResult] = await Promise.all([
-        timed("select event", () => client.from("events").select("name, event_date").eq("id", eventId).setHeader("Authorization", `Bearer ${token}`).maybeSingle()),
-        timed("select membership", () => client
-          .from("event_memberships")
-          .select("role, event_stations(code)")
-          .eq("event_id", eventId)
-          .eq("user_id", userId)
-          .eq("status", "active")
-          .setHeader("Authorization", `Bearer ${token}`)
-          .maybeSingle()),
-        rosterPromise,
-      ]);
-      if (cancelled || viewEpoch() !== seen) return;
-      const failure = [eventResult.error, memberResult.error].find((item) => item && isSessionFailure(item));
-      if (failure) {
-        setSessionNote(errorText(failure));
-        return;
-      }
-      if (!memberResult.data) {
-        setMissing(true);
-        return;
-      }
-      const station = memberResult.data.event_stations as { code: string } | { code: string }[] | null;
-      const stationCode = Array.isArray(station) ? station[0]?.code ?? null : station?.code ?? null;
-      const membership = { role: memberResult.data.role as string, stationCode };
-      const name = eventResult.data?.name ?? "Kegiatan";
-      rememberEvent(eventId, { name, eventDate: (eventResult.data?.event_date as string | null) ?? null, membership });
-      const roster = await rosterPromise;
-      rememberRoster(eventId, roster);
-      setEventName(name);
-      setMembership(membership);
-    })();
+      writeBootstrap(eventId, result.data);
+      setEventName(result.data.event.name);
+      setMembership({ role: result.data.membership.role, stationCode: result.data.membership.station_code });
+      setMissing(false);
+      setSessionNote(null);
+    };
+    if (known) {
+      const onForm = location.pathname.includes("/p/");
+      const timer = window.setTimeout(() => void refresh(), onForm ? 1500 : 0);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timer);
+      };
+    }
+    void refresh();
     return () => {
       cancelled = true;
     };

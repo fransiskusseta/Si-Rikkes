@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { authToken } from "../lib/api";
+import { authToken, userIdFromAccessToken } from "../lib/api";
+import { signInWithPassword } from "../lib/signIn";
 import { browserStorage, consumeReturn, endLogoutRedirect, parseExamPath, postLoginDestination } from "../lib/sessionGate";
 import { configError, supabase } from "../lib/supabase";
 
 async function membershipForEvent(eventId: string): Promise<{ role: string; stationCode: string | null } | null> {
   const token = await authToken();
   if (!token || !supabase) return null;
-  const { data: userData } = await supabase.auth.getUser(token);
-  const userId = userData.user?.id;
+  const userId = userIdFromAccessToken(token);
   if (!userId) return null;
   const { data, error } = await supabase
     .from("event_memberships")
@@ -50,10 +50,10 @@ export function LoginPage() {
           }
           setBusy(true);
           setMessage(null);
-          const { error } = await supabase.auth.signInWithPassword({ email, password });
+          const failure = await signInWithPassword(email, password);
           setBusy(false);
-          if (error) {
-            setMessage("Masuk gagal. Periksa email dan kata sandi.");
+          if (failure) {
+            setMessage(failure);
             return;
           }
           const next = consumeReturn(params.get("next"), params.get("ticket"), browserStorage());

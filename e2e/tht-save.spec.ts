@@ -27,10 +27,30 @@ test("THT Simpan sends findings and Ada kelainan in one request", async ({ page 
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (url.includes("/auth/v1/user")) return json(session.user);
     if (url.includes("/auth/v1/token")) return json(session);
-    if (url.includes("/rpc/ensure_examination")) return json({ ok: true, id: examId, version: 1, status: "belum_diperiksa" });
+    if (url.includes("/rpc/event_bootstrap")) {
+      return json({
+        event: { name: "Kegiatan uji", event_date: "2026-12-14" },
+        membership: { role: "petugas", station_code: "tht" },
+        roster: [{ id: participantId, participant_no: "K3-07", full_name: "Siswa K3-07", class_name: "3", sex: "L", birth_date: "2017-03-10" }],
+        dashboard: { registered: 1, complete_all: 0, ready_to_print: 0, incomplete: 1, by_station: [], by_class: [], by_group: [], findings: [], dental_index: { lengkap: 0, parsial: 0, mean_dmft: null, mean_dmft_permanent: null } },
+        incomplete: [],
+      });
+    }
+    const blankExam = {
+      id: examId, version: 1, status: "belum_diperiksa", outcome: "belum_dinilai", recommendation: null, anjuran_text: null,
+      normal_explicit: false, verified_at: null, not_done_reason: null, general: null, teeth: [], dental_findings: [], meta: null,
+      ent: null, ent_findings: [], eye: null, eye_findings: [],
+    };
+    if (url.includes("/rpc/open_station_exam")) {
+      return json({
+        ok: true,
+        student: { full_name: "Siswa K3-07", participant_no: "K3-07", class_name: "3", sex: "L", birth_date: "2017-03-10", event_date: "2026-12-14" },
+        exam: blankExam,
+      });
+    }
     if (url.includes("/rpc/save_station_visit")) {
       captured.body = route.request().postDataJSON();
-      return json({ ok: true, version: 2 });
+      return json({ ok: true, version: 2, exam: { ...blankExam, version: 2, status: "selesai", outcome: "kelainan" } });
     }
     if (url.includes("/rest/v1/events")) return json(one ? { name: "Kegiatan uji" } : [{ name: "Kegiatan uji" }]);
     if (url.includes("/rest/v1/event_memberships")) {

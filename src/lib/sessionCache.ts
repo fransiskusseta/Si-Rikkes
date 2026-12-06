@@ -1,94 +1,117 @@
-export interface CachedMembership {
-  role: string;
-  stationCode: string | null;
-}
-
-export interface RosterStudent {
+export interface BootstrapStudent {
   id: string;
-  fullName: string;
-  participantNo: string;
-  className: string;
+  participant_no: string;
+  full_name: string;
+  class_name: string;
   sex: string | null;
-  birthDate: string | null;
-  qrToken: string;
+  birth_date: string | null;
 }
 
-export interface CachedEvent {
-  name: string;
-  eventDate: string | null;
-  membership: CachedMembership;
+export interface EventBootstrap {
+  event: { name: string; event_date: string | null; location?: string | null; status?: string };
+  membership: { role: string; station_code: string | null };
+  roster: BootstrapStudent[];
+  dashboard: {
+    registered: number;
+    complete_all: number;
+    ready_to_print: number;
+    incomplete: number;
+    by_station: { code: string; selesai: number; dalam_proses: number; tidak_dilakukan: number; belum: number }[];
+    by_class: { name: string; registered: number; complete: number }[];
+    by_group: { code: string; registered: number; complete: number }[];
+    findings: { station: string; code: string; numerator: number; denominator: number }[];
+    dental_index: { lengkap: number; parsial: number; mean_dmft: number | null; mean_dmft_permanent: number | null };
+  };
+  incomplete: { participant_no: string; full_name: string; class_name: string; missing_stations: string[] }[];
 }
 
-const events = new Map<string, CachedEvent>();
-const rosters = new Map<string, RosterStudent[]>();
-const rosterLoads = new Map<string, Promise<RosterStudent[]>>();
-const knownExams = new Set<string>();
+const memory = new Map<string, EventBootstrap>();
+const listeners = new Set<() => void>();
 
-export function cachedEvent(eventId: string): CachedEvent | undefined {
-  return events.get(eventId);
+function tabStore(): Storage | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
-export function rememberEvent(eventId: string, value: CachedEvent): void {
-  events.set(eventId, value);
+function storageKey(eventId: string): string {
+  return `si-rikkes-bootstrap:${eventId}`;
 }
 
-export function cachedRoster(eventId: string): RosterStudent[] | undefined {
-  return rosters.get(eventId);
+export function readBootstrap(eventId: string): EventBootstrap | null {
+  const cached = memory.get(eventId);
+  if (cached) return cached;
+  const raw = tabStore()?.getItem(storageKey(eventId));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as EventBootstrap;
+    if (!parsed?.event?.name || !parsed.membership?.role || !Array.isArray(parsed.roster)) return null;
+    memory.set(eventId, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
-export function rememberRoster(eventId: string, rows: RosterStudent[]): void {
-  rosters.set(eventId, rows);
-  rosterLoads.delete(eventId);
+export function writeBootstrap(eventId: string, value: EventBootstrap): void {
+  memory.set(eventId, value);
+  try {
+    tabStore()?.setItem(storageKey(eventId), JSON.stringify(value));
+  } catch {
+    // The tab cache can reject a write. This page still uses the in-memory copy.
+  }
+  for (const listener of listeners) listener();
 }
 
-export function trackRosterLoad(eventId: string, load: Promise<RosterStudent[]>): Promise<RosterStudent[]> {
-  const existing = rosters.get(eventId);
-  if (existing) return Promise.resolve(existing);
-  const pending = rosterLoads.get(eventId);
-  if (pending) return pending;
-  const tracked = load.then((rows) => {
-    rosters.set(eventId, rows);
-    rosterLoads.delete(eventId);
-    return rows;
-  });
-  rosterLoads.set(eventId, tracked);
-  return tracked;
+export function subscribeBootstrap(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
-export function rosterPromise(eventId: string): Promise<RosterStudent[] | undefined> {
-  const ready = rosters.get(eventId);
-  if (ready) return Promise.resolve(ready);
-  return rosterLoads.get(eventId) ?? Promise.resolve(undefined);
+export function cachedEvent(eventId: string): { name: string; eventDate: string | null; membership: { role: string; stationCode: string | null } } | undefined {
+  const boot = readBootstrap(eventId);
+  if (!boot) return undefined;
+  return {
+    name: boot.event.name,
+    eventDate: boot.event.event_date ?? null,
+    membership: { role: boot.membership.role, stationCode: boot.membership.station_code ?? null },
+  };
 }
 
-export function findCachedStudent(eventId: string, query: string): RosterStudent | undefined {
-  const rows = rosters.get(eventId);
-  if (!rows) return undefined;
+export function studentById(eventId: string, participantId: string): { id: string; fullName: string; participantNo: string; className: string; sex: string | null; birthDate: string | null } | undefined {
+  const row = readBootstrap(eventId)?.roster.find((item) => item.id === participantId);
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    participantNo: row.participant_no,
+    className: row.class_name,
+    sex: row.sex,
+    birthDate: row.birth_date,
+  };
+}
+
+export function findCachedStudent(eventId: string, query: string): ReturnType<typeof studentById> {
   const trimmed = query.trim();
-  const hex = /^[0-9a-f]{32}$/i.test(trimmed);
-  if (hex) return rows.find((row) => row.qrToken === trimmed.toLowerCase());
-  return rows.find((row) => row.participantNo === trimmed);
+  if (/^[0-9a-f]{32}$/i.test(trimmed)) return undefined;
+  const row = readBootstrap(eventId)?.roster.find((item) => item.participant_no === trimmed);
+  return row ? studentById(eventId, row.id) : undefined;
 }
 
-export function studentById(eventId: string, participantId: string): RosterStudent | undefined {
-  return rosters.get(eventId)?.find((row) => row.id === participantId);
-}
-
-export function examKey(eventId: string, participantId: string, station: string): string {
-  return `${eventId}:${participantId}:${station}`;
-}
-
-export function examKnown(eventId: string, participantId: string, station: string): boolean {
-  return knownExams.has(examKey(eventId, participantId, station));
-}
-
-export function rememberExam(eventId: string, participantId: string, station: string): void {
-  knownExams.add(examKey(eventId, participantId, station));
+export function rosterReady(eventId: string): boolean {
+  return readBootstrap(eventId) != null;
 }
 
 export function clearSessionCache(): void {
-  events.clear();
-  rosters.clear();
-  rosterLoads.clear();
-  knownExams.clear();
+  memory.clear();
+  const store = tabStore();
+  if (!store) return;
+  const names: string[] = [];
+  for (let index = 0; index < store.length; index += 1) {
+    const name = store.key(index);
+    if (name?.startsWith("si-rikkes-bootstrap:")) names.push(name);
+  }
+  for (const name of names) store.removeItem(name);
 }

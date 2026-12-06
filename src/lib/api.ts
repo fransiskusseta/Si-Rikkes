@@ -1,5 +1,5 @@
 import type { PostgrestError } from "@supabase/supabase-js";
-import { timed } from "./perf";
+import { perfOn } from "./perf";
 import { accessTokenForData, installedGate, isSessionFailure } from "./sessionGate";
 import { supabase } from "./supabase";
 
@@ -49,13 +49,52 @@ export async function authToken(): Promise<string | null> {
   });
 }
 
-export async function rpc(fn: string, args: Record<string, unknown>): Promise<{ data: RpcResult | null; error: PostgrestError | null }> {
-  if (!supabase) return { data: null, error: { message: "Supabase belum dikonfigurasi.", code: "config", details: "", hint: "", name: "config" } };
-  const client = supabase;
+export async function rpc<T = RpcResult>(fn: string, args: Record<string, unknown>): Promise<{ data: T | null; error: PostgrestError | null }> {
+  const base = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!base || !key || !supabase) return { data: null, error: { message: "Supabase belum dikonfigurasi.", code: "config", details: "", hint: "", name: "config" } };
   const token = await authToken();
-  if (!client || !token) return { data: null, error: sessionMissing };
-  const { data, error } = await timed(`rpc ${fn}`, () => client.rpc(fn, args).setHeader("Authorization", `Bearer ${token}`));
-  return { data: (data as RpcResult | null) ?? null, error };
+  if (!token) return { data: null, error: sessionMissing };
+  const started = performance.now();
+  let response: Response;
+  try {
+    response = await fetch(`${base}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(args),
+    });
+  } catch (error) {
+    if (perfOn()) console.info(`[perf] rpc ${fn} ${Math.round(performance.now() - started)}ms`);
+    return { data: null, error: { message: error instanceof Error ? error.message : "network", code: "network", details: "", hint: "", name: "network" } };
+  }
+  if (perfOn()) console.info(`[perf] rpc ${fn} ${Math.round(performance.now() - started)}ms`);
+  const text = await response.text();
+  let body: (T & { message?: string; code?: string; details?: string; hint?: string }) | null = null;
+  if (text) {
+    try {
+      body = JSON.parse(text) as T & { message?: string; code?: string; details?: string; hint?: string };
+    } catch {
+      body = null;
+    }
+  }
+  if (!response.ok) {
+    return {
+      data: null,
+      error: {
+        message: body?.message ?? response.statusText,
+        code: body?.code ?? String(response.status),
+        details: body?.details ?? "",
+        hint: body?.hint ?? "",
+        name: "PostgrestError",
+        status: response.status,
+      } as PostgrestError,
+    };
+  }
+  return { data: (body as T | null) ?? null, error: null };
 }
 
 export function newMutationId(): string {
