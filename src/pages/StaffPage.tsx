@@ -17,7 +17,7 @@ export function StaffPage() {
 
   async function load() {
     const { data, error } = await supabase!.from("event_memberships").select("id, role, status, user_id, event_stations(code)").eq("event_id", eventId);
-    if (error) setMessage(error.message);
+    if (error) setMessage(errorText(error));
     else setRows((data ?? []) as Member[]);
   }
   useEffect(() => { void load(); }, [eventId]);

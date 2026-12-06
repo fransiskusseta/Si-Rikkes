@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { authToken, userIdFromAccessToken } from "../lib/api";
+import { authToken, errorText, userIdFromAccessToken } from "../lib/api";
 import { leaveImmediately } from "../lib/sessionGate";
 import { supabase } from "../lib/supabase";
 
@@ -22,7 +22,7 @@ export function EventsPage() {
     }
     const userId = userIdFromAccessToken(token);
     const { data, error } = await supabase.from("events").select("id, name, event_date, location, status, event_memberships!inner(role)").eq("event_memberships.user_id", userId ?? "").order("event_date").setHeader("Authorization", `Bearer ${token}`);
-    if (error) setMessage(error.message);
+    if (error) setMessage(errorText(error));
     else {
       const list = (data ?? []) as (EventRow & { event_memberships: { role: string }[] | { role: string } | null })[];
       setIsAdmin(list.some((row) => {
@@ -69,7 +69,7 @@ export function EventsPage() {
             p_school_name: name,
             p_notes: null,
           });
-          if (error) setMessage(error.message);
+          if (error) setMessage(errorText(error));
           else {
             setMessage("Kegiatan tersimpan.");
             navigate(`/kegiatan/${data as string}`);

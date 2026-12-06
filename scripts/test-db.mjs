@@ -34,6 +34,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206190000_rpc_matches_rls.sql");
   psqlFile("supabase/migrations/20261206200000_list_event_staff.sql");
   psqlFile("supabase/migrations/20261206210000_umum_section_choices.sql");
+  psqlFile("supabase/migrations/20261206220000_verification_counts.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -204,6 +205,24 @@ await check("umum payload returns saved section choices", async () => {
   assert(payload.general.section_choices.keluhan === "abnormal", JSON.stringify(payload.general));
   assert(payload.general.section_choices.fisik === "normal", JSON.stringify(payload.general.section_choices));
   assert(payload.general.complaint === "Sakit kepala", payload.general.complaint);
+});
+
+await check("verifier bootstrap counts signed posts and lists unsigned finished ones", async () => {
+  const boot = await asRole("authenticated", verifikator, (client) => client.query(
+    "select public.event_bootstrap($1) as payload",
+    [ids.event],
+  ));
+  const payload = boot.rows[0].payload;
+  assert(payload.dashboard.by_station.every((row) => Number.isInteger(row.disahkan)), JSON.stringify(payload.dashboard.by_station[0]));
+  assert(Number.isInteger(payload.dashboard.verified_all), String(payload.dashboard.verified_all));
+  assert(payload.dashboard.verified_all === payload.dashboard.ready_to_print, "full verification is the print-ready count");
+  assert(Array.isArray(payload.awaiting_verification), "queue missing");
+  assert(payload.awaiting_verification.every((row) => row.participant_id && row.station && row.full_name), "queue row incomplete");
+  const hidden = await asRole("authenticated", umum, (client) => client.query(
+    "select public.event_bootstrap($1) as payload",
+    [ids.event],
+  ));
+  assert(hidden.rows[0].payload.awaiting_verification.length === 0, "petugas must not get the verifier queue");
 });
 
 await check("anon cannot call the dashboard", async () => {
@@ -1093,6 +1112,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206190000_rpc_matches_rls.sql",
     "supabase/migrations/20261206200000_list_event_staff.sql",
     "supabase/migrations/20261206210000_umum_section_choices.sql",
+    "supabase/migrations/20261206220000_verification_counts.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

@@ -33,7 +33,8 @@ export function PrintPage() {
       ]);
       if (cancelled) return;
       if (eventResult.error || peopleResult.error || examResult.error) {
-        setMessage(eventResult.error?.message || peopleResult.error?.message || examResult.error?.message || "Gagal memuat laporan.");
+        const failure = eventResult.error || peopleResult.error || examResult.error;
+        setMessage(failure ? errorText(failure) : "Gagal memuat laporan.");
         return;
       }
       setEventMeta(eventResult.data);

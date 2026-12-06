@@ -15,14 +15,16 @@ export interface EventBootstrap {
     registered: number;
     complete_all: number;
     ready_to_print: number;
+    verified_all?: number;
     incomplete: number;
-    by_station: { code: string; selesai: number; dalam_proses: number; tidak_dilakukan: number; belum: number }[];
+    by_station: { code: string; selesai: number; dalam_proses: number; tidak_dilakukan: number; belum: number; disahkan?: number }[];
     by_class: { name: string; registered: number; complete: number }[];
     by_group: { code: string; registered: number; complete: number }[];
     findings: { station: string; code: string; numerator: number; denominator: number }[];
     dental_index: { lengkap: number; parsial: number; mean_dmft: number | null; mean_dmft_permanent: number | null };
   };
   incomplete: { participant_no: string; full_name: string; class_name: string; missing_stations: string[] }[];
+  awaiting_verification?: { participant_id: string; participant_no: string; full_name: string; class_name: string; station: string }[];
 }
 
 const memory = new Map<string, EventBootstrap>();

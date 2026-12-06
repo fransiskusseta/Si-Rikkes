@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { clinicalFindingLabel } from "../lib/report/labels";
 import { readBootstrap, subscribeBootstrap, type EventBootstrap } from "../lib/sessionCache";
@@ -10,6 +10,7 @@ export function DashboardPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
   const [dash, setDash] = useState<Dash | null>(null);
   const [missing, setMissing] = useState<{ participant_no: string; full_name: string; class_name: string; missing_stations: string[] }[]>([]);
+  const [queue, setQueue] = useState<{ participant_id: string; participant_no: string; full_name: string; class_name: string; station: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -18,6 +19,7 @@ export function DashboardPage() {
       if (!boot) return;
       setDash(boot.dashboard);
       setMissing(boot.incomplete ?? []);
+      setQueue(boot.awaiting_verification ?? []);
       setError(null);
     };
     apply();
@@ -32,15 +34,16 @@ export function DashboardPage() {
         <div className="stat"><b>{dash.registered}</b> terdaftar</div>
         <div className="stat"><b>{dash.complete_all}</b> lengkap</div>
         <div className="stat"><b>{dash.incomplete}</b> belum lengkap</div>
+        <div className="stat"><b>{dash.verified_all ?? dash.ready_to_print}</b> {membership.role === "petugas" ? "disahkan di pos ini" : "siswa terverifikasi lengkap (4 pos)"}</div>
         <div className="stat"><b>{dash.ready_to_print}</b> siap cetak resmi</div>
       </div>
       <div className="card">
         <h2>Pos</h2>
         <table>
-          <thead><tr><th>Pos</th><th>Selesai</th><th>Proses</th><th>Tidak dilakukan</th><th>Belum</th></tr></thead>
+          <thead><tr><th>Pos</th><th>Selesai</th><th>Proses</th><th>Tidak dilakukan</th><th>Belum</th><th>Disahkan</th></tr></thead>
           <tbody>
             {dash.by_station.map((row) => (
-              <tr key={row.code}><td>{row.code}</td><td>{row.selesai}</td><td>{row.dalam_proses}</td><td>{row.tidak_dilakukan}</td><td>{row.belum}</td></tr>
+              <tr key={row.code}><td>{row.code}</td><td>{row.selesai}</td><td>{row.dalam_proses}</td><td>{row.tidak_dilakukan}</td><td>{row.belum}</td><td>{row.disahkan ?? 0}</td></tr>
             ))}
           </tbody>
         </table>
@@ -59,6 +62,21 @@ export function DashboardPage() {
           ))}
         </ul>
       </div>
+      {(membership.role === "verifikator" || membership.role === "admin") && (
+        <div className="card">
+          <h2>Menunggu pengesahan</h2>
+          {queue.length === 0 && <p>Tidak ada pos selesai yang belum disahkan.</p>}
+          {queue[0] && <p><Link to={`/kegiatan/${eventId}/p/${queue[0].participant_id}/${queue[0].station}`}>Berikutnya: {queue[0].class_name} · {queue[0].participant_no} · {queue[0].full_name} · {queue[0].station}</Link></p>}
+          <ul>
+            {queue.slice(0, 40).map((row) => (
+              <li key={`${row.participant_id}-${row.station}`}>
+                <Link to={`/kegiatan/${eventId}/p/${row.participant_id}/${row.station}`}>{row.class_name} · {row.participant_no} · {row.full_name} · {row.station}</Link>
+              </li>
+            ))}
+          </ul>
+          {queue.length > 40 && <p>Menampilkan 40 dari {queue.length}.</p>}
+        </div>
+      )}
       {membership.role !== "koordinator" && membership.role !== "petugas_cetak" && (
         <div className="card">
           <h2>Masih kurang</h2>

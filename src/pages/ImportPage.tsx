@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
+import { errorText } from "../lib/api";
 import { validateImport, type ImportPreview } from "../lib/import/csv";
 import { supabase } from "../lib/supabase";
 
@@ -37,7 +38,7 @@ export function ImportPage() {
         onSubmit={async (event) => {
           event.preventDefault();
           const { error } = await supabase!.rpc("add_class", { p_event_id: eventId, p_name: className, p_sort: sortOrder });
-          if (error) setMessage(error.message);
+          if (error) setMessage(errorText(error));
           else {
             setMessage("Kelas tersimpan.");
             setClassName("");
@@ -91,7 +92,7 @@ export function ImportPage() {
                   })),
                 });
                 if (error) {
-                  setMessage(error.message);
+                  setMessage(errorText(error));
                   return;
                 }
                 const result = data as { ok: boolean; inserted?: number; errors?: { message: string }[] };

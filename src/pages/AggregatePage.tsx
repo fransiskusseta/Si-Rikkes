@@ -13,7 +13,7 @@ export function AggregatePage() {
   useEffect(() => {
     supabase!.rpc("dashboard_aggregate", { p_event_id: eventId }).then(({ data, error }) => {
       if (error || !data) {
-        setMessage(error?.message ?? "Rekap gagal dimuat.");
+        setMessage(error ? errorText(error) : "Rekap gagal dimuat.");
         return;
       }
       const dash = data as {

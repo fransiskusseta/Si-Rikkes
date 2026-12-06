@@ -28,6 +28,7 @@ import {
 } from "../lib/clinical/tapExam";
 import { TonsilGrades } from "../components/TonsilGrade";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
+import { verifyAction } from "../lib/verify";
 import { cachedEvent, studentById } from "../lib/sessionCache";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 
@@ -753,13 +754,19 @@ function Workflow(props: {
         p_not_done_reason: reason,
         p_normal_explicit: false,
       }))}>Tandai tidak dilakukan</button>
-      {props.canVerify && (
-        <button type="button" onClick={() => props.onSave(rpc("verify_examination", {
-          p_examination_id: props.exam.id,
-          p_expected_version: props.exam.version,
-          p_mutation_id: newMutationId(),
-        }))}>Sahkan hasil pos ini</button>
-      )}
+      {props.canVerify && (() => {
+        const action = verifyAction(props.exam);
+        return (
+          <>
+            {action.reason && <p>{action.reason}.</p>}
+            <button type="button" disabled={!action.enabled} onClick={() => props.onSave(rpc("verify_examination", {
+              p_examination_id: props.exam.id,
+              p_expected_version: props.exam.version,
+              p_mutation_id: newMutationId(),
+            }))}>Sahkan hasil pos ini</button>
+          </>
+        );
+      })()}
     </div>
   );
 }
