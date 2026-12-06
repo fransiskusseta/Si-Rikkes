@@ -9,6 +9,7 @@ export function writeSpaFallbacks(distDir: string, paths: readonly string[] = sp
   if (!existsSync(indexPath)) {
     throw new Error(`missing ${indexPath}`);
   }
+  copyFileSync(indexPath, join(distDir, "404.html"));
   for (const route of paths) {
     const nested = join(distDir, route, "index.html");
     mkdirSync(dirname(nested), { recursive: true });

@@ -14,5 +14,5 @@ test("empty login does not claim success", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Masuk" }).click();
   await expect(page.getByText("Tersimpan")).toHaveCount(0);
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL(/\/(#\/)?$/);
 });

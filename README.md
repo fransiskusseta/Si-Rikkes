@@ -70,7 +70,7 @@ npm run build      # typecheck + situs statis di dist/
 
 ## Deploy
 
-Targetnya situs statis Render: build `npm ci && npm run build`, terbitkan `dist`. Router tetap `BrowserRouter`. Rewrite di `render.yaml` sudah benar (`/*` → `/index.html`, tipe rewrite), tetapi API Render tidak memasangnya, jadi deep link 404 sampai aturan yang sama diisi manual di dashboard. Langkahnya ada di `docs/DEPLOY.md`. Jangan mengaitkan blueprint ke layanan Docadox atau Buddy. Isi `VITE_SUPABASE_PUBLISHABLE_KEY` di dashboard, bukan di repo.
+Targetnya situs statis Render: build `npm ci && npm run build`, terbitkan `dist`. Router adalah `HashRouter` karena rewrite `/*` → `/index.html` tidak diterapkan oleh Render meskipun sudah disimpan di dashboard. Muat ulang memakai `https://si-rikkes-web.onrender.com/#/kegiatan/<id>/...` dan hanya meminta `/`. QR tidak berubah (token hex). Site URL Supabase tetap root tanpa hash; alur auth adalah PKCE (`?code=`). Detail ada di `docs/DEPLOY.md`. Jangan mengaitkan blueprint ke layanan Docadox atau Buddy. Isi `VITE_SUPABASE_PUBLISHABLE_KEY` di dashboard, bukan di repo.
 
 PDF dibuat di peramban petugas cetak. Tidak ada server aplikasi.
 

@@ -9,6 +9,17 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var path = location.pathname;
+        if (path.endsWith("/index.html")) path = path.slice(0, -"/index.html".length) || "/";
+        else if (path.endsWith(".html")) path = path.slice(0, -".html".length) || "/";
+        if (path.length > 1 && path !== "/") {
+          path = path.replace(/\/$/, "");
+          location.replace("/" + location.search + "#" + path);
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
