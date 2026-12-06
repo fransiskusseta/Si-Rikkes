@@ -42,7 +42,7 @@ export function validateImport(
   }
   const header = table[0].map((cell) => cell.toLowerCase());
   const index = (name: string) => header.indexOf(name);
-  for (const required of ["nama", "kelas", "nomor_peserta", "kelompok"]) {
+  for (const required of ["nama", "kelas", "nomor_peserta", "kelompok", "jenis_kelamin", "tanggal_lahir"]) {
     if (index(required) < 0) errors.push({ line: 1, message: `Kolom wajib tidak ada: ${required}.` });
   }
   if (errors.length > 0) return { errors, warnings, valid: [], totalDataRows: Math.max(0, table.length - 1) };
@@ -57,8 +57,8 @@ export function validateImport(
     const className = row[index("kelas")] ?? "";
     const participantNo = row[index("nomor_peserta")] ?? "";
     const groupCode = (row[index("kelompok")] ?? "").toUpperCase();
-    const sexRaw = (index("jenis_kelamin") >= 0 ? row[index("jenis_kelamin")] : "").toUpperCase();
-    const birthRaw = index("tanggal_lahir") >= 0 ? row[index("tanggal_lahir")] ?? "" : "";
+    const sexRaw = (row[index("jenis_kelamin")] ?? "").toUpperCase();
+    const birthRaw = row[index("tanggal_lahir")] ?? "";
     let rowOk = true;
     const fail = (message: string) => {
       errors.push({ line, message });
@@ -73,15 +73,13 @@ export function validateImport(
     else seen.add(participantNo);
     if (!ctx.groups.has(groupCode)) fail(`Kelompok "${groupCode}" tidak ada.`);
     let sex: ImportRow["sex"] = "tidak_dicatat";
-    if (sexRaw === "" || sexRaw === "TIDAK_DICATAT") sex = "tidak_dicatat";
-    else if (sexRaw === "L" || sexRaw === "P") sex = sexRaw;
-    else fail("Jenis kelamin harus L, P, atau kosong.");
+    if (sexRaw === "L" || sexRaw === "P") sex = sexRaw;
+    else fail("Jenis kelamin wajib: L atau P.");
     let birthDate: string | null = null;
-    if (birthRaw) {
-      if (!DATE_RE.test(birthRaw) || Number.isNaN(Date.parse(birthRaw))) fail("Tanggal lahir harus YYYY-MM-DD.");
-      else if (birthRaw > ctx.today || birthRaw < "1990-01-01") fail("Tanggal lahir di luar batas yang diterima.");
-      else birthDate = birthRaw;
-    }
+    if (!birthRaw) fail("Tanggal lahir wajib (YYYY-MM-DD).");
+    else if (!DATE_RE.test(birthRaw) || Number.isNaN(Date.parse(`${birthRaw}T00:00:00Z`))) fail("Tanggal lahir harus YYYY-MM-DD.");
+    else if (birthRaw > ctx.today || birthRaw < "1990-01-01") fail("Tanggal lahir di luar batas yang diterima.");
+    else birthDate = birthRaw;
     if (rowOk) {
       valid.push({ line, fullName, className, participantNo, sex, birthDate, groupCode });
     }

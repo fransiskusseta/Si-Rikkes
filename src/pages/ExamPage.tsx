@@ -6,6 +6,7 @@ import { SaveNotice } from "../components/SaveNotice";
 import { authToken, errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
 import { examEntryTarget, installedGate, isSessionFailure, loginPath, useClearOnSignOut, viewEpoch, whenAccessToken } from "../lib/sessionGate";
 import type { DentalFinding, Hygiene } from "../lib/clinical/odontogram";
+import { anthropometryView, KELAINAN_OPTION_LABEL, NORMAL_OPTION_LABEL, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 import { supabase } from "../lib/supabase";
 
@@ -18,7 +19,7 @@ interface ExamBundle {
   normal_explicit: boolean;
   verified_at: string | null;
   not_done_reason: string | null;
-  general: { weight_kg: number | null; height_cm: number | null; bmi: number | null; complaint: string | null; physical_findings: string | null; other_findings: string | null } | null;
+  general: { weight_kg: number | null; height_cm: number | null; bmi: number | null; bmi_z: number | null; nutrition_label: string | null; nutrition_reason: string | null; complaint: string | null; physical_findings: string | null; other_findings: string | null } | null;
   teeth: { fdi: number; presence: string }[];
   findings: DentalFinding[];
   meta: { explicit_normal_recorded: boolean; protocol_complete: boolean; index_status: string; dmft_total: number | null; perm_total: number | null; index_note: string | null } | null;
@@ -33,13 +34,35 @@ function first<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? value[0] ?? null : value;
 }
 
+interface StudentRow {
+  full_name: string;
+  participant_no: string;
+  sex: string | null;
+  birth_date: string | null;
+  event_classes: { name: string } | { name: string }[] | null;
+  events: { event_date: string } | { event_date: string }[] | null;
+}
+
+function readStudent(row: StudentRow) {
+  const klass = row.event_classes;
+  const event = first(row.events);
+  return {
+    full_name: row.full_name,
+    participant_no: row.participant_no,
+    className: Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "",
+    sex: row.sex,
+    birthDate: row.birth_date,
+    eventDate: event?.event_date ?? null,
+  };
+}
+
 export function ExamPage() {
   const { membership } = useOutletContext<{ eventId: string; membership: Membership }>();
   const { eventId = "", participantId = "", station = "" } = useParams();
   const location = useLocation();
   const routeConfirmed = Boolean((location.state as { confirmed?: boolean } | null)?.confirmed);
   const [accepted, setAccepted] = useState(routeConfirmed);
-  const [student, setStudent] = useState<{ full_name: string; participant_no: string; className: string } | null>(null);
+  const [student, setStudent] = useState<{ full_name: string; participant_no: string; className: string; sex: string | null; birthDate: string | null; eventDate: string | null } | null>(null);
   const [exam, setExam] = useState<ExamBundle | null>(null);
   const [examLoaded, setExamLoaded] = useState(false);
   const [save, setSave] = useState<SaveState>("idle");
@@ -81,7 +104,7 @@ export function ExamPage() {
 
   async function loadAuthenticated(token: string) {
     const seen = viewEpoch();
-    const person = await supabase!.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+    const person = await supabase!.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
     if (viewEpoch() !== seen) return;
     if (person.error && isSessionFailure(person.error)) {
       setDetail(errorText(person.error));
@@ -89,14 +112,7 @@ export function ExamPage() {
       setExamLoaded(true);
       return;
     }
-    if (person.data) {
-      const klass = person.data.event_classes as { name: string } | { name: string }[] | null;
-      setStudent({
-        full_name: person.data.full_name as string,
-        participant_no: person.data.participant_no as string,
-        className: Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "",
-      });
-    }
+    if (person.data) setStudent(readStudent(person.data as StudentRow));
     if (writable) {
       const ensured = await rpc("ensure_examination", { p_participant_id: participantId, p_station_code: station });
       if (viewEpoch() !== seen) return;
@@ -111,7 +127,7 @@ export function ExamPage() {
       .from("examinations")
       .select(`id, version, status, outcome, recommendation, normal_explicit, verified_at, not_done_reason,
         event_stations(code),
-        general_results(weight_kg, height_cm, bmi, complaint, physical_findings, other_findings),
+        general_results(weight_kg, height_cm, bmi, bmi_z, nutrition_label, nutrition_reason, complaint, physical_findings, other_findings),
         dental_tooth_status(fdi, presence),
         dental_findings(id, finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion, detail),
         dental_exam_meta(explicit_normal_recorded, protocol_complete, index_status, dmft_total, perm_total, index_note),
@@ -183,7 +199,7 @@ export function ExamPage() {
       const seen = viewEpoch();
       const token = await authToken();
       if (cancel || viewEpoch() !== seen || !token || !supabase) return;
-      const person = await supabase.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+      const person = await supabase.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
       if (cancel || viewEpoch() !== seen) return;
       if (person.error) {
         setDetail(errorText(person.error));
@@ -191,12 +207,7 @@ export function ExamPage() {
         return;
       }
       if (!person.data) return;
-      const klass = person.data.event_classes as { name: string } | { name: string }[] | null;
-      setStudent({
-        full_name: person.data.full_name as string,
-        participant_no: person.data.participant_no as string,
-        className: Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "",
-      });
+      setStudent(readStudent(person.data as StudentRow));
     })();
     return () => {
       cancel = true;
@@ -279,7 +290,7 @@ export function ExamPage() {
         <p>Pos {station}. Status: <strong>{exam.status}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
         <SaveNotice state={save} detail={detail} />
       </div>
-      {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} bmi={exam.general?.bmi ?? measure.bmi} onSave={(payload) => commit(participantId, payload)} />}
+      {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(payload) => commit(participantId, payload)} />}
       {station === "gigi" && (
         <Odontogram
           teeth={exam.teeth}
@@ -366,7 +377,9 @@ function GeneralForm(props: {
   exam: ExamBundle;
   readOnly: boolean;
   warnings: string[];
-  bmi: number | null;
+  sex: string | null;
+  birthDate: string | null;
+  eventDate: string | null;
   onSave: (result: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) => void;
 }) {
   const [weight, setWeight] = useState(props.exam.general?.weight_kg?.toString() ?? "");
@@ -375,6 +388,24 @@ function GeneralForm(props: {
   const [physical, setPhysical] = useState(props.exam.general?.physical_findings ?? "");
   const [other, setOther] = useState(props.exam.general?.other_findings ?? "");
   const check = validateAnthropometry(weight === "" ? null : Number(weight), height === "" ? null : Number(height));
+  const saved = props.exam.general;
+  const view = anthropometryView({
+    weightText: weight,
+    heightText: height,
+    sex: props.sex,
+    birthDate: props.birthDate,
+    eventDate: props.eventDate,
+    saved: saved
+      ? {
+          weightKg: saved.weight_kg,
+          heightCm: saved.height_cm,
+          bmi: saved.bmi,
+          bmiZ: saved.bmi_z,
+          label: saved.nutrition_label,
+          reason: saved.nutrition_reason,
+        }
+      : null,
+  });
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
@@ -393,7 +424,9 @@ function GeneralForm(props: {
       <h3>Umum</h3>
       <label>Berat (kg)<input inputMode="decimal" value={weight} disabled={props.readOnly} onChange={(event) => setWeight(event.target.value)} /></label>
       <label>Tinggi (cm)<input inputMode="decimal" value={height} disabled={props.readOnly} onChange={(event) => setHeight(event.target.value)} /></label>
-      <p>BMI: {props.bmi ?? "tidak dihitung"}. Klasifikasi status gizi tidak dihitung otomatis.</p>
+      <label>IMT/BMI (kg/m²)<input readOnly aria-label="IMT" value={view.bmiText} /></label>
+      <label>z IMT/U<input readOnly aria-label="z IMT/U" value={view.zText} /></label>
+      <p><strong>{STATUS_GIZI_HEADING}</strong><br />{view.statusText}</p>
       {check.errors.map((item) => <p key={item} className="danger">{item}</p>)}
       {props.warnings.map((item) => <p key={item} className="warn">{item}</p>)}
       <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>
@@ -439,7 +472,6 @@ function EntForm(props: {
       }));
     }}>
       <h3>THT</h3>
-      <p>Pendengaran tidak dinyatakan normal jika pemeriksaan tidak dilakukan.</p>
       <label><input type="checkbox" checked={performed} disabled={props.readOnly} onChange={(event) => { setPerformed(event.target.checked); if (!event.target.checked) setImpression("tidak_dilakukan"); }} /> Pemeriksaan pendengaran dilakukan</label>
       {performed && (
         <>
@@ -536,9 +568,8 @@ function Workflow(props: {
   return (
     <div className="card">
       <h3>Status pos</h3>
-      <p>Kosong tidak berarti normal. Pilih salah satu secara eksplisit.</p>
-      <label><input type="radio" name="outcome" checked={outcome === "normal"} disabled={props.readOnly} onChange={() => setOutcome("normal")} /> Normal, dinyatakan eksplisit</label>
-      <label><input type="radio" name="outcome" checked={outcome === "kelainan"} disabled={props.readOnly} onChange={() => setOutcome("kelainan")} /> Ada kelainan</label>
+      <label><input type="radio" name="outcome" checked={outcome === "normal"} disabled={props.readOnly} onChange={() => setOutcome("normal")} /> {NORMAL_OPTION_LABEL}</label>
+      <label><input type="radio" name="outcome" checked={outcome === "kelainan"} disabled={props.readOnly} onChange={() => setOutcome("kelainan")} /> {KELAINAN_OPTION_LABEL}</label>
       <label>Anjuran
         <select value={recommendation} disabled={props.readOnly} onChange={(event) => setRecommendation(event.target.value)}>
           <option value="">Pilih</option>

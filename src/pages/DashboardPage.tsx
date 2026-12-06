@@ -58,7 +58,6 @@ export function DashboardPage() {
             ))}
           </tbody>
         </table>
-        <p className="muted">Belum diperiksa tidak dihitung sebagai normal.</p>
       </div>
       <div className="card">
         <h2>Kelas dan kelompok</h2>

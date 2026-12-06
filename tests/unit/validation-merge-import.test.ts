@@ -8,7 +8,8 @@ import {
 } from "../../src/lib/clinical/validation";
 import { validateImport } from "../../src/lib/import/csv";
 import { publishableKeyProblem } from "../../src/lib/supabase";
-import { buildStudents, cohortSummary, qrToken } from "../../src/lib/synthetic/cohort";
+import { completedMonths } from "../../src/lib/clinical/bmiForAge";
+import { buildStudents, cohortSummary, qrToken, EVENT1 } from "../../src/lib/synthetic/cohort";
 
 function station(partial: Partial<StationSnapshot> & Pick<StationSnapshot, "code" | "status">): StationSnapshot {
   return {
@@ -105,9 +106,10 @@ describe("import preview", () => {
       "Dodi Sintetik,1,K1-10,A,L,2030-01-01",
       "Eka Sintetik,1,K1-10,A,L,2018-04-04",
       "Fajar Sintetik,2,K2-02,B,L,",
+      "Gita Sintetik,1,K1-11,A,P,2018-06-06",
     ].join("\n");
     const preview = validateImport(csv, ctx);
-    expect(preview.valid.map((row) => row.participantNo)).toEqual(["K2-02"]);
+    expect(preview.valid.map((row) => row.participantNo)).toEqual(["K1-11"]);
     expect(preview.errors.map((issue) => issue.message).join(" ")).toMatch(/sudah ada/);
     expect(preview.errors.map((issue) => issue.message).join(" ")).toMatch(/Kelas/);
     expect(preview.errors.map((issue) => issue.message).join(" ")).toMatch(/Jenis kelamin/);
@@ -136,6 +138,16 @@ describe("synthetic cohort", () => {
       byGroup: { A: 38, B: 37, C: 38, D: 37 },
       examinations: 600,
     });
+  });
+
+  it("gives every student a sex and a school-age date of birth", () => {
+    for (const student of students) {
+      expect(student.sex === "L" || student.sex === "P").toBe(true);
+      const months = completedMonths(student.birthDate, EVENT1.eventDate);
+      expect(months).not.toBeNull();
+      expect(months!).toBeGreaterThanOrEqual(61);
+      expect(months!).toBeLessThanOrEqual(228);
+    }
   });
 
   it("keeps names out of QR tokens", () => {

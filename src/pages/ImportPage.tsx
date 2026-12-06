@@ -53,7 +53,7 @@ export function ImportPage() {
       </form>
       <div className="card">
         <h2>Impor CSV</h2>
-        <p>Kolom: nama, kelas, nomor_peserta, kelompok, jenis_kelamin, tanggal_lahir. Pratinjau tidak menulis apa pun sebelum tombol simpan.</p>
+        <p>Kolom wajib: nama, kelas, nomor_peserta, kelompok, jenis_kelamin (L atau P), tanggal_lahir (YYYY-MM-DD). Pratinjau tidak menulis apa pun sebelum tombol simpan.</p>
         <input
           type="file"
           accept=".csv,text/csv"

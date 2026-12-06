@@ -155,7 +155,6 @@ export function Odontogram(props: {
           {props.protocolComplete ? "Protokol lengkap: ya" : "Tandai protokol gigi lengkap"}
         </button>
       </div>
-      {props.explicitNormal && <p className="muted">Pernyataan eksplisit sudah tercatat. Gigi tanpa catatan tetap bukan otomatis sehat sebelum tombol ini dipakai.</p>}
       <h3>Daftar temuan</h3>
       <ul className="finding-list">
         {props.findings.map((finding) => (
@@ -164,7 +163,7 @@ export function Odontogram(props: {
             <button type="button" className="secondary" disabled={props.disabled} onClick={() => props.onDelete(finding.id)}>Hapus temuan ini</button>
           </li>
         ))}
-        {props.findings.length === 0 && <li>Belum ada temuan. Kosong bukan berarti normal.</li>}
+        {props.findings.length === 0 && <li>Belum ada temuan.</li>}
       </ul>
     </div>
   );

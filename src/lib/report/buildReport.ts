@@ -1,5 +1,6 @@
 import { sextantLabel, siteLabel, toothLayLabel } from "../clinical/fdi";
 import type { StationCode } from "../clinical/merge";
+import { formatBmi, formatZ, STATUS_GIZI_HEADING } from "../clinical/bmiForAge";
 import { countsAsNormal } from "../clinical/validation";
 import {
   ENT_LABEL,
@@ -52,6 +53,9 @@ export interface ReportExam {
     weightKg: number | null;
     heightCm: number | null;
     bmi: number | null;
+    bmiZ?: number | null;
+    nutritionLabel?: string | null;
+    nutritionReason?: string | null;
     complaint: string | null;
     physical: string | null;
     other: string | null;
@@ -175,7 +179,7 @@ function dentalLine(finding: ReportDentalFinding): string {
 
 function sectionLines(exam: ReportExam): string[] {
   if (exam.status === "belum_diperiksa" || exam.status === "tidak_ada_baris") {
-    return ["Pos ini belum diperiksa. Jangan diartikan sebagai tidak ada kelainan."];
+    return ["Pos ini belum diperiksa."];
   }
   if (exam.status === "dalam_proses") {
     return ["Pemeriksaan belum selesai. Hasil belum dapat disimpulkan."];
@@ -192,8 +196,14 @@ function sectionLines(exam: ReportExam): string[] {
     const g = exam.general;
     if (g.weightKg != null) lines.push(`Berat badan: ${g.weightKg} kg`);
     if (g.heightCm != null) lines.push(`Tinggi badan: ${g.heightCm} cm`);
-    if (g.bmi != null) lines.push(`BMI: ${g.bmi} (tanpa klasifikasi status gizi otomatis)`);
-    else lines.push("BMI tidak dihitung karena berat atau tinggi belum lengkap.");
+    lines.push(`BMI: ${formatBmi(g.bmi)} kg/m²`);
+    if (g.nutritionLabel && g.nutritionLabel !== "Status gizi tidak dapat ditentukan") {
+      lines.push(`${STATUS_GIZI_HEADING}: ${g.nutritionLabel}`);
+      lines.push(`z IMT/U: ${formatZ(g.bmiZ)}`);
+    } else {
+      const reason = g.nutritionReason ? ` ${g.nutritionReason}` : "";
+      lines.push(`${STATUS_GIZI_HEADING}: Status gizi tidak dapat ditentukan.${reason}`);
+    }
     if (g.complaint) lines.push(`Keluhan: ${g.complaint}`);
     if (g.physical) lines.push(`Pemeriksaan fisik: ${g.physical}`);
     if (g.other) lines.push(`Temuan lain: ${g.other}`);

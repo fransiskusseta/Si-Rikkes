@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { assessNutrition } from "../clinical/bmiForAge";
+import { bmiOf } from "../clinical/validation";
 import {
   computeDentalIndex,
   type FindingCode,
@@ -727,14 +729,29 @@ export function toReportStudent(student: StudentSeed): ReportStudent {
       recommendation: exam.recommendation,
       notDoneReason: exam.notDoneReason,
       general: exam.general
-        ? {
-            weightKg: exam.general.weightKg,
-            heightCm: exam.general.heightCm,
-            bmi: null,
-            complaint: exam.general.complaint,
-            physical: exam.general.physical,
-            other: exam.general.other,
-          }
+        ? (() => {
+            const bmi =
+              exam.general.weightKg != null && exam.general.heightCm != null
+                ? bmiOf(exam.general.weightKg, exam.general.heightCm)
+                : null;
+            const nutrition = assessNutrition({
+              bmi,
+              sex: student.sex,
+              birthDate: student.birthDate,
+              examDate: EVENT1.eventDate,
+            });
+            return {
+              weightKg: exam.general.weightKg,
+              heightCm: exam.general.heightCm,
+              bmi,
+              bmiZ: nutrition.z,
+              nutritionLabel: nutrition.label,
+              nutritionReason: nutrition.reason,
+              complaint: exam.general.complaint,
+              physical: exam.general.physical,
+              other: exam.general.other,
+            };
+          })()
         : null,
       dental,
       ent: exam.ent ?? null,

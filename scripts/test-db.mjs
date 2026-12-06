@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 
@@ -25,6 +26,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206110000_rls.sql");
   psqlFile("supabase/migrations/20261206120000_functions.sql");
   psqlFile("supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql");
+  psqlFile("supabase/migrations/20261206140000_bmi_for_age_status.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -691,19 +693,52 @@ await check("cohort size, groups, and QR shape", async () => {
       [ids.event],
     );
     const bmi = await client.query(
-      `select bmi from public.general_results g
+      `select g.bmi, g.bmi_z, g.nutrition_code, g.nutrition_label, g.nutrition_reason,
+              p.sex, p.birth_date::text as birth_date, ev.event_date::text as event_date
+       from public.general_results g
        join public.examinations e on e.id = g.examination_id
        join public.participants p on p.id = e.participant_id
+       join public.events ev on ev.id = e.event_id
        where p.participant_no = 'K2-01'`,
     );
-    return { people: people.rows[0].n, exams: exams.rows[0].n, groups: groups.rows, qr: qr.rows[0], bmi: bmi.rows[0].bmi };
+    return { people: people.rows[0].n, exams: exams.rows[0].n, groups: groups.rows, qr: qr.rows[0], bmi: bmi.rows[0] };
   });
   assert(summary.people === 150, String(summary.people));
   assert(summary.exams === 600, String(summary.exams));
   const byGroup = Object.fromEntries(summary.groups.map((row) => [row.code, row.n]));
   assert(byGroup.A === 38 && byGroup.B === 37 && byGroup.C === 38 && byGroup.D === 37, JSON.stringify(byGroup));
   assert(summary.qr.hex === true && summary.qr.name_inside === false, JSON.stringify(summary.qr));
-  assert(Number(summary.bmi) === 18.47, String(summary.bmi));
+  assert(Number(summary.bmi.bmi) === 18.47, JSON.stringify(summary.bmi));
+  assert(summary.bmi.sex === "L" && summary.bmi.birth_date === "2018-01-04", JSON.stringify(summary.bmi));
+  assert(summary.bmi.nutrition_code && summary.bmi.nutrition_code !== "tidak_dapat_ditentukan", JSON.stringify(summary.bmi));
+  assert(summary.bmi.nutrition_label && summary.bmi.bmi_z !== null, JSON.stringify(summary.bmi));
+});
+
+await check("WHO BMI-for-age trigger matches the LMS formula and skips a missing sex", async () => {
+  const lms = JSON.parse(readFileSync(new URL("../src/lib/clinical/who2007BmiLms.json", import.meta.url), "utf8"));
+  const [l, m, s] = lms.L["107"];
+  const rawZ = (18.47 / m) ** l;
+  const z = Math.sign((rawZ - 1) / (l * s)) * Math.round(Math.abs((rawZ - 1) / (l * s)) * 100) / 100;
+  const row = await withClient(async (client) => {
+    const known = await client.query("select * from private.bmi_for_age_result(18.47, 'L', '2018-01-04', '2026-12-14')");
+    const missing = await client.query("select * from private.bmi_for_age_result(18.47, 'tidak_dicatat', '2018-01-04', '2026-12-14')");
+    const young = await client.query("select * from private.bmi_for_age_result(15, 'P', '2021-12-14', '2026-12-14')");
+    const stored = await client.query(
+      `select g.bmi_z, g.nutrition_code from public.general_results g
+       join public.examinations e on e.id = g.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    const count = await client.query("select count(*)::int as n from private.who2007_bmi_lms");
+    return { known: known.rows[0], missing: missing.rows[0], young: young.rows[0], stored: stored.rows[0], n: count.rows[0].n };
+  });
+  assert(row.n === 336, String(row.n));
+  assert(Number(row.known.bmi_z) === z, `${row.known.bmi_z} vs ${z}`);
+  assert(row.stored.nutrition_code === row.known.nutrition_code, JSON.stringify(row));
+  assert(Number(row.stored.bmi_z) === Number(row.known.bmi_z), JSON.stringify(row.stored));
+  assert(row.missing.nutrition_code === "tidak_dapat_ditentukan", JSON.stringify(row.missing));
+  assert(String(row.missing.nutrition_reason).includes("Jenis kelamin"), JSON.stringify(row.missing));
+  assert(String(row.young.nutrition_reason).includes("61"), JSON.stringify(row.young));
 });
 
 await check("other-event admin cannot be used to read this event's dashboard", async () => {
@@ -746,6 +781,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206110000_rls.sql",
     "supabase/migrations/20261206120000_functions.sql",
     "supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql",
+    "supabase/migrations/20261206140000_bmi_for_age_status.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

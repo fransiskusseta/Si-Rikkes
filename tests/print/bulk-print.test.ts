@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
+import { STATUS_GIZI_HEADING } from "../../src/lib/clinical/bmiForAge";
 import { buildReports } from "../../src/lib/report/buildReport";
 import { renderReportsHtml } from "../../src/lib/report/renderReportHtml";
 import { EVENT1, buildStudents, toReportStudent } from "../../src/lib/synthetic/cohort";
@@ -69,6 +70,12 @@ describe("bulk A4 print", () => {
     const many = pages.filter((pageText) => pageText.includes("K2-01")).join("\n");
     expect(many).toContain("Siswa Sintetik Banyak Temuan");
     expect(many).toContain("dmft (gigi susu): d=2 m=1 f=0 jumlah=3");
+    expect(many).toContain("BMI:");
+    expect(many).toContain(STATUS_GIZI_HEADING);
+    expect(many).toMatch(/Gizi (buruk|kurang|baik|lebih)|Obesitas/);
+    expect(text).not.toMatch(/kosong berarti normal/i);
+    expect(text).not.toMatch(/dinyatakan eksplisit/i);
+    expect(text).not.toMatch(/Klasifikasi status gizi/i);
 
     const hearing = pages.find((pageText) => pageText.includes("K4-01"))!;
     expect(hearing).toContain("Pendengaran: Tidak dilakukan.");
