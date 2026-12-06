@@ -31,6 +31,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206160000_atomic_station_save.sql");
   psqlFile("supabase/migrations/20261206170000_find_participant.sql");
   psqlFile("supabase/migrations/20261206180000_one_round_trip.sql");
+  psqlFile("supabase/migrations/20261206190000_rpc_matches_rls.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -874,6 +875,112 @@ await check("event bootstrap is one payload and open_station_exam returns the st
   );
 });
 
+await check("rpc access matches direct table select under RLS", async () => {
+  const fixtures = await withClient(async (client) => {
+    const verified = (await client.query(
+      `select p.id as participant_id, e.id as exam_id
+       from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.event_id = $1 and s.code = 'gigi' and e.verified_at is not null
+         and exists (select 1 from public.dental_findings f where f.examination_id = e.id)
+       limit 1`,
+      [ids.event],
+    )).rows[0];
+    const unverified = (await client.query(
+      `select p.id as participant_id, e.id as exam_id
+       from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.event_id = $1 and s.code = 'gigi' and e.verified_at is null
+         and exists (select 1 from public.dental_findings f where f.examination_id = e.id)
+       limit 1`,
+      [ids.event],
+    )).rows[0];
+    assert(verified && unverified, "need a verified dental exam and an unverified dental exam");
+    return { verified, unverified };
+  });
+  const actors = [
+    ["admin", admin],
+    ["registrasi", registrasi],
+    ["verifikator", verifikator],
+    ["koordinator", koordinator],
+    ["petugas_cetak", cetak],
+    ["petugas-umum", umum],
+    ["petugas-gigi", gigi],
+  ];
+  for (const [label, userId] of actors) {
+    const seen = await asRole("authenticated", userId, async (client) => {
+      const before = (await client.query("select count(*)::int as n from public.examinations where event_id = $1", [ids.event])).rows[0].n;
+      const dental = (await client.query("select count(*)::int as n from public.dental_findings where examination_id = $1", [fixtures.verified.exam_id])).rows[0].n;
+      const hiddenDental = (await client.query("select count(*)::int as n from public.dental_findings where examination_id = $1", [fixtures.unverified.exam_id])).rows[0].n;
+      const names = (await client.query("select count(*)::int as n from public.participants where id = $1", [fixtures.verified.participant_id])).rows[0].n;
+      const visibleGigi = new Set((await client.query(
+        `select distinct f.finding_code as code from public.dental_findings f
+         join public.examinations e on e.id = f.examination_id where e.event_id = $1`,
+        [ids.event],
+      )).rows.map((row) => row.code));
+      const visibleTht = new Set((await client.query(
+        `select distinct f.code from public.ent_findings f
+         join public.examinations e on e.id = f.examination_id where e.event_id = $1`,
+        [ids.event],
+      )).rows.map((row) => row.code));
+      async function open(participantId, station) {
+        await client.query("savepoint open_try");
+        try {
+          const row = await client.query("select public.open_station_exam($1, $2) as payload", [participantId, station]);
+          await client.query("release savepoint open_try");
+          return { denied: false, payload: row.rows[0].payload };
+        } catch (error) {
+          await client.query("rollback to savepoint open_try");
+          if (error.code !== "42501") throw error;
+          return { denied: true, payload: null };
+        }
+      }
+      const gigi = await open(fixtures.verified.participant_id, "gigi");
+      const hidden = await open(fixtures.unverified.participant_id, "gigi");
+      const after = (await client.query("select count(*)::int as n from public.examinations where event_id = $1", [ids.event])).rows[0].n;
+      const boot = (await client.query("select public.event_bootstrap($1) as payload", [ids.event])).rows[0].payload;
+      return { before, after, dental, hiddenDental, names, visibleGigi, visibleTht, gigi, hidden, boot };
+    });
+    assert(seen.after === seen.before, `${label} created an exam (${seen.before} -> ${seen.after})`);
+    const gigiFindings = seen.gigi.payload?.exam?.dental_findings ?? [];
+    const hiddenFindings = seen.hidden.payload?.exam?.dental_findings ?? [];
+    if (seen.dental === 0) assert(gigiFindings.length === 0, `${label} received verified dental findings a direct select hides`);
+    else assert(!seen.gigi.denied && gigiFindings.length > 0, `${label} hid verified dental findings a direct select shows`);
+    if (seen.hiddenDental === 0) assert(hiddenFindings.length === 0, `${label} received unverified dental findings a direct select hides`);
+    else assert(!seen.hidden.denied && hiddenFindings.length > 0, `${label} hid unverified dental findings a direct select shows`);
+    if (label === "registrasi" || label === "koordinator") {
+      assert(seen.gigi.denied && seen.hidden.denied, `${label} was not refused`);
+      assert((seen.boot.dashboard.findings ?? []).length === 0, `${label} dashboard still lists clinical findings`);
+    }
+    if (label === "petugas_cetak") {
+      assert(!seen.gigi.denied && seen.gigi.payload?.exam?.dental_findings?.length > 0, "print role should read a verified exam");
+      assert(!seen.hidden.denied && seen.hidden.payload?.exam == null, "print role must not receive an unverified exam");
+    }
+    if (label === "petugas-umum") {
+      assert(seen.gigi.denied && seen.hidden.denied, "umum petugas opened the dental station");
+      assert((seen.boot.dashboard.by_station ?? []).every((row) => row.code === "umum"), JSON.stringify(seen.boot.dashboard.by_station));
+      assert((seen.boot.dashboard.findings ?? []).every((row) => row.station === "umum"), JSON.stringify(seen.boot.dashboard.findings));
+    }
+    if (label === "petugas-gigi") {
+      assert((seen.boot.dashboard.by_station ?? []).every((row) => row.code === "gigi"), JSON.stringify(seen.boot.dashboard.by_station));
+      assert((seen.boot.dashboard.findings ?? []).every((row) => row.station === "gigi"), JSON.stringify(seen.boot.dashboard.findings));
+    }
+    const rosterIds = (seen.boot.roster ?? []).map((row) => row.id);
+    if (seen.names === 0) assert(!rosterIds.includes(fixtures.verified.participant_id), `${label} roster names a hidden student`);
+    else assert(rosterIds.includes(fixtures.verified.participant_id), `${label} roster dropped a visible student`);
+    for (const item of seen.boot.dashboard.findings ?? []) {
+      const visible = item.station === "gigi" ? seen.visibleGigi : item.station === "tht" ? seen.visibleTht : null;
+      if (!visible) continue;
+      assert(visible.has(item.code), `${label} dashboard finding ${item.station}/${item.code} is not visible in a direct select`);
+    }
+    if (label === "koordinator") {
+      assert(seen.boot.roster.length === 0 && seen.boot.incomplete.length === 0, "koordinator received student names");
+    }
+  }
+});
+
 await check("find_participant uses the event number and does not leak another event", async () => {
   const row = await asRole("authenticated", umum, (client) => client.query(
     "select public.find_participant($1, 'K2-01') as hit, public.find_participant($1, 'X1-01') as other",
@@ -933,6 +1040,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206160000_atomic_station_save.sql",
     "supabase/migrations/20261206170000_find_participant.sql",
     "supabase/migrations/20261206180000_one_round_trip.sql",
+    "supabase/migrations/20261206190000_rpc_matches_rls.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
