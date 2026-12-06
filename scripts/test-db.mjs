@@ -36,6 +36,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206210000_umum_section_choices.sql");
   psqlFile("supabase/migrations/20261206220000_verification_counts.sql");
   psqlFile("supabase/migrations/20261206230000_list_events_and_print_bundle.sql");
+  psqlFile("supabase/migrations/20261206240000_print_bundle_matches_rls.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -246,6 +247,79 @@ await check("event list and print bundle are one call each", async () => {
   assert(student && student.exams.some((exam) => exam.code === "gigi" && exam.meta), JSON.stringify(student?.exams?.[0]));
   const official = await asRole("authenticated", cetak, (client) => client.query("select public.event_print_bundle($1) as payload", [ids.event]));
   assert(official.rows[0].payload.students.length === bundle.students.length, "print clerk sees the same roster");
+});
+
+await check("print bundle returns no unverified clinical rows to the print clerk", async () => {
+  const clinicalRows = (verified) => `
+    (select count(*)::int from public.general_results g
+      join public.examinations e on e.id = g.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.dental_tooth_status t
+      join public.examinations e on e.id = t.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.dental_findings f
+      join public.examinations e on e.id = f.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.dental_exam_meta m
+      join public.examinations e on e.id = m.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.ent_results r
+      join public.examinations e on e.id = r.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.ent_findings f
+      join public.examinations e on e.id = f.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.eye_results r
+      join public.examinations e on e.id = r.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+    + (select count(*)::int from public.eye_findings f
+      join public.examinations e on e.id = f.examination_id
+      where e.event_id = $1 and (e.verified_at is not null) = ${verified})
+  `;
+  const stored = await withClient(async (client) => {
+    const row = await client.query(
+      `select ${clinicalRows(false)} as unverified, ${clinicalRows(true)} as verified,
+              (select count(*)::int from public.examinations where event_id = $1 and verified_at is null) as unverified_exams`,
+      [ids.event],
+    );
+    return row.rows[0];
+  });
+  assert(stored.unverified > 0, "seed has no unverified clinical rows to protect");
+  assert(stored.verified > 0, "seed has no verified clinical rows");
+  const bundleCount = `
+    select coalesce(sum(
+      (case when jsonb_typeof(exam->'general') = 'object' then 1 else 0 end)
+      + (case when jsonb_typeof(exam->'teeth') = 'array' then jsonb_array_length(exam->'teeth') else 0 end)
+      + (case when jsonb_typeof(exam->'dental_findings') = 'array' then jsonb_array_length(exam->'dental_findings') else 0 end)
+      + (case when jsonb_typeof(exam->'meta') = 'object' then 1 else 0 end)
+      + (case when jsonb_typeof(exam->'ent') = 'object' then 1 else 0 end)
+      + (case when jsonb_typeof(exam->'ent_findings') = 'array' then jsonb_array_length(exam->'ent_findings') else 0 end)
+      + (case when jsonb_typeof(exam->'eye') = 'object' then 1 else 0 end)
+      + (case when jsonb_typeof(exam->'eye_findings') = 'array' then jsonb_array_length(exam->'eye_findings') else 0 end)
+    ), 0)::int as n,
+    count(*) filter (where exam->>'verified_at' is null)::int as exams
+    from jsonb_array_elements(public.event_print_bundle($1)->'students') student,
+         jsonb_array_elements(student->'exams') exam
+    where ($2::boolean is false) = (exam->>'verified_at' is null)
+  `;
+  const clerk = await asRole("authenticated", cetak, (client) => client.query(bundleCount, [ids.event, false]));
+  assert(clerk.rows[0].n === 0, `print clerk received ${clerk.rows[0].n} unverified clinical rows`);
+  assert(clerk.rows[0].exams === stored.unverified_exams, "print clerk lost examination status rows RLS still allows");
+  const clerkVerified = await asRole("authenticated", cetak, (client) => client.query(bundleCount, [ids.event, true]));
+  assert(clerkVerified.rows[0].n === stored.verified, `print clerk verified clinical ${clerkVerified.rows[0].n} vs ${stored.verified}`);
+  const direct = await asRole("authenticated", cetak, (client) => client.query(
+    `select ${clinicalRows(false)} as n`,
+    [ids.event],
+  ));
+  assert(direct.rows[0].n === 0, `print clerk direct select still sees ${direct.rows[0].n} unverified clinical rows`);
+  for (const userId of [admin, verifikator]) {
+    const full = await asRole("authenticated", userId, (client) => client.query(bundleCount, [ids.event, false]));
+    assert(full.rows[0].n === stored.unverified, `role ${userId} unverified clinical ${full.rows[0].n} vs ${stored.unverified}`);
+  }
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query("select public.event_print_bundle($1)", [ids.event])),
+    "42501",
+  );
 });
 
 await check("anon cannot call the dashboard", async () => {
@@ -1137,6 +1211,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206210000_umum_section_choices.sql",
     "supabase/migrations/20261206220000_verification_counts.sql",
     "supabase/migrations/20261206230000_list_events_and_print_bundle.sql",
+    "supabase/migrations/20261206240000_print_bundle_matches_rls.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
