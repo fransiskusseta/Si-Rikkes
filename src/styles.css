@@ -43,13 +43,19 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4ebe7; v
 .tooth-row.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tooth-row.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 .tooth-tile {
-  min-height: 76px; padding: 4px 2px; border-radius: 12px; border: 2px solid #d5ddd8;
-  background: #f7fbf9; color: #1c2430; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 0; min-height: 92px; padding: 4px 2px; border-radius: 14px; border: 1px solid #3d4654;
+  background: #161a1e; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.tooth-tile.selected { border-color: #0f6e56; box-shadow: 0 0 0 1px #0f6e56; }
-.tooth-tile .fdi { font-weight: 700; line-height: 1; }
-.tooth-tile .count { font-size: 0.7rem; color: #8d1d32; line-height: 1.1; }
-.tooth-icon { width: 28px; height: 32px; }
+.tooth-tile.selected { border-color: #4c8dff; box-shadow: 0 0 0 2px #4c8dff; }
+.tooth-tile .fdi { font-weight: 700; line-height: 1; color: #fff; }
+.tooth-tile .count { font-size: 0.68rem; color: #f2f5f8; line-height: 1.1; }
+.tooth-glyph { width: 26px; height: 36px; }
+.tooth-glyph.premolar, .tooth-glyph.molar { width: 34px; }
+.tooth-glyph .crown, .tooth-glyph .root { fill: #f3eee4; stroke: none; }
+.tooth-tile.has .tooth-glyph .crown, .tooth-tile.has .tooth-glyph .root { fill: #f4b8c4; }
+.tooth-glyph .band { fill: #e24a32; }
+button.wisdom-switch { flex: 1 1 100%; }
+button.wisdom-switch.on { background: #0f6e56; color: white; }
 .tooth-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .tooth-panel-head h3 { margin: 0; font-size: 1.5rem; }
 .tooth-check {

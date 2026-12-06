@@ -4,6 +4,7 @@ import type { Membership } from "../App";
 import { Odontogram } from "../components/Odontogram";
 import { SaveNotice } from "../components/SaveNotice";
 import { errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
+import { queueChecklistToggle, queueFindingDelete, type DentalOp, type FindingDraft } from "../lib/dentalQueue";
 import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import type { Hygiene } from "../lib/clinical/odontogram";
@@ -64,6 +65,16 @@ export function ExamPage() {
   const [detail, setDetail] = useState<string | undefined>();
   const currentStudent = useRef(participantId);
   currentStudent.current = participantId;
+  const examRef = useRef<ExamBundle | null>(null);
+  examRef.current = exam;
+  const dentalQueue = useRef<DentalOp[]>([]);
+  const dentalInflight = useRef<DentalOp | null>(null);
+  const dentalVersion = useRef<number | null>(null);
+  const dentalEpoch = useRef(0);
+  const dentalTail = useRef(Promise.resolve());
+  const dentalRunning = useRef(false);
+  const findingsMirror = useRef<ExamBundle["findings"] | null>(null);
+  const drainRef = useRef<() => Promise<void>>(async () => {});
   const wrongStation = examEntryTarget(membership.role, membership.stationCode, eventId, station);
   useClearOnSignOut(() => {
     setStudent(null);
@@ -79,9 +90,18 @@ export function ExamPage() {
   function showSavedExam(data: RpcResult | null): boolean {
     const payload = (data as { exam?: Record<string, unknown> | null } | null)?.exam;
     if (!payload) return false;
-    setExam(examFromPayload(payload));
+    adoptExam(examFromPayload(payload), dentalQueue.current.length === 0 && !dentalRunning.current);
     setExamLoaded(true);
     return true;
+  }
+
+  function adoptExam(next: ExamBundle | null, sync: boolean) {
+    if (next && sync) {
+      dentalVersion.current = next.version;
+      findingsMirror.current = next.findings;
+    }
+    examRef.current = next;
+    setExam(next);
   }
 
   async function load() {
@@ -97,7 +117,8 @@ export function ExamPage() {
       return;
     }
     if (result.data.student) setStudent(studentView(result.data.student, result.data.student.event_date));
-    setExam(result.data.exam ? examFromPayload(result.data.exam) : null);
+    const next = result.data.exam ? examFromPayload(result.data.exam) : null;
+    adoptExam(next, dentalQueue.current.length === 0);
     setExamLoaded(true);
   }
 
@@ -106,6 +127,10 @@ export function ExamPage() {
   }, [participantId, routeConfirmed]);
 
   useEffect(() => {
+    dentalQueue.current = [];
+    dentalInflight.current = null;
+    dentalVersion.current = null;
+    findingsMirror.current = null;
     if (wrongStation) return;
     const known = studentById(eventId, participantId);
     if (known) setStudent(studentView(known, cachedEvent(eventId)?.eventDate ?? null));
@@ -139,10 +164,12 @@ export function ExamPage() {
   }
 
   async function persistChain(steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) {
-    if (!exam) return;
+    if (!examRef.current) return;
+    await dentalTail.current;
+    if (dentalRunning.current || dentalQueue.current.length > 0) await dentalTail.current;
     const studentAtStart = participantId;
     setSave("saving");
-    let version = exam.version;
+    let version = dentalVersion.current ?? examRef.current.version;
     let applied = false;
     for (const step of steps) {
       const result = await step(version);
@@ -155,7 +182,10 @@ export function ExamPage() {
         setDetail(errorText(result.error ?? { message: "Server tidak mengonfirmasi simpanan." }));
         return;
       }
-      if (typeof result.data.version === "number") version = result.data.version;
+      if (typeof result.data.version === "number") {
+        version = result.data.version;
+        dentalVersion.current = version;
+      }
       if (showSavedExam(result.data)) applied = true;
     }
     if (!applied) await load();
@@ -165,6 +195,164 @@ export function ExamPage() {
     }
     setSave("saved");
     setDetail(undefined);
+  }
+
+  function findingBody(finding: FindingDraft) {
+    return {
+      code: finding.code,
+      location: finding.location,
+      fdi: finding.fdi ?? null,
+      sextant: finding.sextant ?? null,
+      site: finding.site ?? null,
+      filling_has_caries: finding.fillingHasCaries ?? null,
+      hygiene: finding.hygiene ?? null,
+      malocclusion: finding.malocclusion ?? null,
+      lesion: finding.lesion ?? null,
+      detail: finding.detail ?? null,
+    };
+  }
+
+  async function runDentalOp(op: DentalOp): Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }> {
+    const current = examRef.current;
+    if (!current) return { data: null, error: { message: "Pemeriksaan tidak dapat dibuka." } };
+    let version = dentalVersion.current ?? current.version;
+    if (op.kind === "delete" && op.serverId == null) {
+      const opened = await rpc<OpenExam>("open_station_exam", { p_participant_id: participantId, p_station: station });
+      if (opened.error || !opened.data?.exam) return { data: opened.data ?? null, error: opened.error ?? { message: "Pemeriksaan tidak dapat dibuka." } };
+      const fresh = examFromPayload(opened.data.exam);
+      version = fresh.version;
+      dentalVersion.current = version;
+      const match = fresh.findings.find((finding) => finding.code === op.code && (finding.fdi ?? null) === op.fdi && (finding.sextant ?? null) === op.sextant && (op.fillingHasCaries == null || finding.fillingHasCaries === op.fillingHasCaries));
+      if (!match) return { data: { ok: true, version }, error: null };
+      op.serverId = match.id;
+    }
+    if (op.kind === "add") {
+      return rpc("save_dental_finding", {
+        p_examination_id: current.id,
+        p_expected_version: version,
+        p_mutation_id: op.mutationId,
+        p_finding: findingBody(op.finding),
+      });
+    }
+    if (op.kind === "delete") {
+      if (!op.serverId) return { data: { ok: true, version }, error: null };
+      return rpc("delete_dental_finding", {
+        p_finding_id: op.serverId,
+        p_expected_version: version,
+        p_mutation_id: op.mutationId,
+      });
+    }
+    if (op.kind === "presence") {
+      return rpc("save_tooth_status", {
+        p_examination_id: current.id,
+        p_expected_version: version,
+        p_mutation_id: op.mutationId,
+        p_fdi: op.fdi,
+        p_presence: op.presence,
+      });
+    }
+    if (op.kind === "hygiene") {
+      return rpc("set_oral_hygiene", {
+        p_examination_id: current.id,
+        p_expected_version: version,
+        p_mutation_id: op.mutationId,
+        p_hygiene: op.hygiene,
+      });
+    }
+    if (op.kind === "protocol") {
+      return rpc("set_protocol_complete", {
+        p_examination_id: current.id,
+        p_expected_version: version,
+        p_mutation_id: op.mutationId,
+        p_complete: op.complete,
+      });
+    }
+    return rpc("record_explicit_normal", {
+      p_examination_id: current.id,
+      p_expected_version: version,
+      p_mutation_id: op.mutationId,
+      p_fdis: op.fdis,
+    });
+  }
+
+  async function drainDental() {
+    const studentAtStart = currentStudent.current;
+    setSave("saving");
+    let failed = false;
+    while (dentalQueue.current.length > 0) {
+      const op = dentalQueue.current[0];
+      dentalInflight.current = op;
+      const result = await runDentalOp(op);
+      dentalInflight.current = null;
+      if (studentAtStart !== currentStudent.current) {
+        dentalQueue.current = [];
+        setSave("stale");
+        failed = true;
+        break;
+      }
+      if (result.error || result.data?.ok !== true) {
+        failed = true;
+        dentalQueue.current = [];
+        setSave("error");
+        setDetail(errorText(result.error ?? { message: "Server tidak mengonfirmasi simpanan." }));
+        await load();
+        break;
+      }
+      if (typeof result.data.version === "number") dentalVersion.current = result.data.version;
+      dentalQueue.current.shift();
+    }
+    if (!failed && studentAtStart === currentStudent.current && dentalQueue.current.length === 0) {
+      const stamp = dentalEpoch.current;
+      const result = await rpc<OpenExam>("open_station_exam", { p_participant_id: participantId, p_station: station });
+      if (stamp === dentalEpoch.current && dentalQueue.current.length === 0 && studentAtStart === currentStudent.current) {
+        if (result.error || !result.data?.exam) {
+          setSave("error");
+          setDetail(errorText(result.error ?? { message: "Pemeriksaan tidak dapat dibuka." }));
+        } else {
+          adoptExam(examFromPayload(result.data.exam), true);
+          setSave("saved");
+          setDetail(undefined);
+        }
+      }
+    }
+  }
+
+  drainRef.current = drainDental;
+
+  function kickDental() {
+    if (dentalRunning.current) return;
+    dentalRunning.current = true;
+    const job = drainRef.current().finally(() => {
+      dentalRunning.current = false;
+      if (dentalQueue.current.length > 0) kickDental();
+    });
+    dentalTail.current = job.then(() => undefined, () => undefined);
+  }
+
+  function remember(next: ExamBundle) {
+    examRef.current = next;
+    findingsMirror.current = next.findings;
+    setExam(next);
+  }
+
+  function enqueueChecklist(draft: FindingDraft) {
+    const current = examRef.current;
+    if (!current) return;
+    dentalEpoch.current += 1;
+    const next = queueChecklistToggle(findingsMirror.current ?? current.findings, dentalQueue.current, dentalInflight.current, draft, {
+      localId: `local:${newMutationId()}`,
+      mutationId: newMutationId(),
+    });
+    dentalQueue.current = next.queue;
+    remember({ ...current, findings: next.findings });
+    kickDental();
+  }
+
+  function enqueueDental(op: DentalOp, next: ExamBundle) {
+    dentalEpoch.current += 1;
+    dentalQueue.current = [...dentalQueue.current, op];
+    remember(next);
+    kickDental();
   }
 
   if (wrongStation) return <Navigate to={wrongStation} replace />;
@@ -217,74 +405,53 @@ export function ExamPage() {
         <Odontogram
           teeth={exam.teeth}
           findings={exam.findings}
-          disabled={readOnly || save === "saving"}
+          disabled={readOnly}
           explicitNormal={Boolean(exam.meta?.explicit_normal_recorded)}
           protocolComplete={Boolean(exam.meta?.protocol_complete)}
           indexLabel={exam.meta ? `Indeks: ${exam.meta.index_status}. dmft ${exam.meta.dmft_total ?? "—"} / DMFT ${exam.meta.perm_total ?? "—"}. ${exam.meta.index_note ?? ""}` : "Indeks: tidak tersedia."}
-          onAdd={(finding) => {
-            setSave("saving");
-            void commit(participantId, rpc("save_dental_finding", {
-              p_examination_id: exam.id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-              p_finding: {
-                code: finding.code,
-                location: finding.location,
-                fdi: finding.fdi ?? null,
-                sextant: finding.sextant ?? null,
-                site: finding.site ?? null,
-                filling_has_caries: finding.fillingHasCaries ?? null,
-                hygiene: finding.hygiene ?? null,
-                malocclusion: finding.malocclusion ?? null,
-                lesion: finding.lesion ?? null,
-                detail: finding.detail ?? null,
-              },
-            }));
-          }}
+          onAdd={(finding) => enqueueChecklist(finding)}
           onDelete={(id) => {
-            setSave("saving");
-            void commit(participantId, rpc("delete_dental_finding", {
-              p_finding_id: id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-            }));
+            const current = examRef.current;
+            if (!current) return;
+            dentalEpoch.current += 1;
+            const next = queueFindingDelete(findingsMirror.current ?? current.findings, dentalQueue.current, dentalInflight.current, id, newMutationId());
+            dentalQueue.current = next.queue;
+            remember({ ...current, findings: next.findings });
+            kickDental();
           }}
           onPresence={(fdi, presence) => {
-            setSave("saving");
-            void commit(participantId, rpc("save_tooth_status", {
-              p_examination_id: exam.id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-              p_fdi: fdi,
-              p_presence: presence,
-            }));
+            const current = examRef.current;
+            if (!current) return;
+            const teeth = current.teeth.some((tooth) => tooth.fdi === fdi)
+              ? current.teeth.map((tooth) => tooth.fdi === fdi ? { ...tooth, presence } : tooth)
+              : [...current.teeth, { fdi, presence }];
+            enqueueDental({ kind: "presence", mutationId: newMutationId(), fdi, presence }, { ...current, teeth });
           }}
           onHygiene={(hygiene: Hygiene) => {
-            setSave("saving");
-            void commit(participantId, rpc("set_oral_hygiene", {
-              p_examination_id: exam.id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-              p_hygiene: hygiene,
-            }));
+            const current = examRef.current;
+            if (!current) return;
+            const findings = [
+              ...current.findings.filter((finding) => finding.code !== "kebersihan_mulut"),
+              { id: `local:${newMutationId()}`, code: "kebersihan_mulut" as const, location: "menyeluruh" as const, hygiene },
+            ];
+            enqueueDental({ kind: "hygiene", mutationId: newMutationId(), hygiene }, { ...current, findings });
           }}
           onProtocol={(complete) => {
-            setSave("saving");
-            void commit(participantId, rpc("set_protocol_complete", {
-              p_examination_id: exam.id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-              p_complete: complete,
-            }));
+            const current = examRef.current;
+            if (!current) return;
+            const meta = current.meta ?? { explicit_normal_recorded: false, protocol_complete: false, index_status: "tidak_tersedia", dmft_total: null, perm_total: null, index_note: null, section_choices: null };
+            enqueueDental({ kind: "protocol", mutationId: newMutationId(), complete }, { ...current, meta: { ...meta, protocol_complete: complete } });
           }}
           onExplicit={(fdis) => {
-            setSave("saving");
-            void commit(participantId, rpc("record_explicit_normal", {
-              p_examination_id: exam.id,
-              p_expected_version: exam.version,
-              p_mutation_id: newMutationId(),
-              p_fdis: fdis,
-            }));
+            const current = examRef.current;
+            if (!current) return;
+            const known = new Set(current.teeth.map((tooth) => tooth.fdi));
+            const teeth = [
+              ...current.teeth.map((tooth) => fdis.includes(tooth.fdi) && !tooth.presence ? { ...tooth, presence: "ada" } : tooth),
+              ...fdis.filter((fdi) => !known.has(fdi)).map((fdi) => ({ fdi, presence: "ada" })),
+            ];
+            const meta = current.meta ?? { explicit_normal_recorded: false, protocol_complete: false, index_status: "tidak_tersedia", dmft_total: null, perm_total: null, index_note: null, section_choices: null };
+            enqueueDental({ kind: "explicit", mutationId: newMutationId(), fdis }, { ...current, teeth, meta: { ...meta, explicit_normal_recorded: true } });
           }}
         />
       )}

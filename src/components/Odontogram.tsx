@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { archTileRows, chartRows, sextantLabel, toothLayLabel, toothOnChart, type Dentition } from "../lib/clinical/fdi";
+import { archTileRows, chartRows, crownDirection, rootCount, sextantLabel, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
 import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
@@ -53,7 +53,7 @@ export function Odontogram(props: {
   onExplicit: (fdis: number[]) => void;
 }) {
   const [dentition, setDentition] = useState<Dentition>("permanen");
-  const [showEights, setShowEights] = useState(false);
+  const [showEights, setShowEights] = useState(() => wisdomShownInitially(props.findings));
   const [selected, setSelected] = useState<number | null>(null);
   const arches = archTileRows(dentition, showEights);
   const hygiene = props.findings.find((finding) => finding.code === "kebersihan_mulut")?.hygiene ?? null;
@@ -77,10 +77,22 @@ export function Odontogram(props: {
         <button type="button" className={dentition === "permanen" ? "" : "secondary"} onClick={() => chooseDentition("permanen")}>Gigi tetap</button>
         <button type="button" className={dentition === "sulung" ? "" : "secondary"} onClick={() => chooseDentition("sulung")}>Gigi susu</button>
         {dentition === "permanen" && (
-          <button type="button" className="secondary" aria-pressed={showEights} onClick={() => {
-            setShowEights((current) => !current);
-            setSelected((current) => (current != null && [18, 28, 38, 48].includes(current) && showEights ? null : current));
-          }}>Tampilkan gigi 8</button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showEights}
+            className={`secondary wisdom-switch${showEights ? " on" : ""}`}
+            onClick={() => {
+              setShowEights((current) => {
+                if (current) {
+                  setSelected((selected) => selected != null && (WISDOM_FDIS as readonly number[]).includes(selected) ? null : selected);
+                }
+                return !current;
+              });
+            }}
+          >
+            {wisdomToggleLabel(showEights)}
+          </button>
         )}
       </div>
       <p className="muted">Baris pertama tiap rahang adalah kanan pasien. Warna hanya penanda; daftar temuan di bawah tetap yang berlaku.</p>
@@ -93,9 +105,9 @@ export function Odontogram(props: {
                 const count = toothFindingCount(props.findings, fdi);
                 return (
                   <button type="button" key={fdi} aria-pressed={selected === fdi} className={`tooth-tile${count > 0 ? " has" : ""}${selected === fdi ? " selected" : ""}`} onClick={() => setSelected(fdi)}>
-                    <ToothIcon marked={count > 0} />
+                    <ToothFigure fdi={fdi} marked={count > 0} />
                     <span className="fdi">{fdi}</span>
-                    {count > 0 && <span className="count">{count} temuan</span>}
+                    <span className="count">{count} temuan</span>
                   </button>
                 );
               })}
@@ -106,8 +118,7 @@ export function Odontogram(props: {
       {selected != null && (
         <div>
           <div className="tooth-panel-head">
-            <h3>Gigi {selected}</h3>
-            <span>{selectedCount} temuan</span>
+            <h3>Gigi {selected} · {selectedCount} temuan</h3>
           </div>
           <label>
             Status keberadaan
@@ -195,16 +206,55 @@ export function Odontogram(props: {
   );
 }
 
-function ToothIcon(props: { marked: boolean }) {
+function ToothFigure(props: { fdi: number; marked: boolean }) {
+  const shape = toothShape(props.fdi) ?? "molar";
+  const crown = crownDirection(props.fdi);
+  const roots = rootCount(props.fdi) ?? 1;
+  const wide = shape === "molar" || shape === "premolar";
+  const height = 84;
   return (
-    <svg className="tooth-icon" viewBox="0 0 48 56" aria-hidden="true">
-      <path
-        d="M14 6c4 0 6 5 10 5s6-5 10-5c8 0 12 10 10 18-2 8-6 10-8 14l-2 12c-1 3-5 3-6 0l-2-12h-4l-2 12c-1 3-5 3-6 0l-2-12c-2-4-6-6-8-14C2 16 6 6 14 6z"
-        fill={props.marked ? "#f3b7c0" : "#fff"}
-        stroke="#0f6e56"
-        strokeWidth="2"
-      />
-      {props.marked && <rect x="8" y="22" width="32" height="6" rx="2" fill="#e07a3d" />}
+    <svg className={`tooth-glyph ${shape}`} viewBox={`0 0 ${wide ? 88 : 64} ${height}`} data-shape={shape} data-crown={crown} data-roots={roots} aria-hidden="true">
+      <g transform={crown === "down" ? `translate(0 ${height}) scale(1 -1)` : undefined}>
+        <Roots shape={shape} roots={roots} />
+        <Crown shape={shape} />
+        {props.marked && <rect className="band" x={wide ? 18 : 16} y="16" width={wide ? 52 : 32} height="8" rx="3" />}
+      </g>
     </svg>
   );
+}
+
+function Crown(props: { shape: "incisor" | "canine" | "premolar" | "molar" }) {
+  if (props.shape === "incisor") {
+    return <path className="crown" d="M18 16h28c2 0 4 2 4 6 0 8-2 14-6 16H20c-4-2-6-8-6-16 0-4 2-6 4-6z" />;
+  }
+  if (props.shape === "canine") {
+    return <path className="crown" d="M32 2l16 24c2 4 1 10-4 12H20c-5-2-6-8-4-12z" />;
+  }
+  if (props.shape === "premolar") {
+    return <path className="crown" d="M10 24 24 6l20 14L64 6l14 18c2 6 0 12-6 14H16c-6-2-8-8-6-14z" />;
+  }
+  return <path className="crown" d="M8 24 20 6l14 12 16-10 16 12 12-12 8 16c2 8-2 14-8 16H14c-6-2-8-8-6-16z" />;
+}
+
+function Roots(props: { shape: "incisor" | "canine" | "premolar" | "molar"; roots: number }) {
+  if (props.shape === "molar" && props.roots === 3) {
+    return (
+      <>
+        <path className="root" d="M16 38h12c1 12 0 28-2 38h-8c-2-10-3-26-2-38z" />
+        <path className="root" d="M38 38h12c1 14 0 28-2 38h-8c-2-10-3-24-2-38z" />
+        <path className="root" d="M60 38h12c1 12 0 28-2 38h-8c-2-10-3-26-2-38z" />
+      </>
+    );
+  }
+  if (props.shape === "molar") {
+    return (
+      <>
+        <path className="root" d="M18 38h16c2 14 0 30-3 40h-10c-3-10-5-26-3-40z" />
+        <path className="root" d="M54 38h16c2 14 0 30-3 40h-10c-3-10-5-26-3-40z" />
+      </>
+    );
+  }
+  const x = props.shape === "premolar" ? 36 : 26;
+  const width = props.shape === "premolar" ? 16 : 12;
+  return <path className="root" d={`M${x} 36h${width}c2 14 1 30-2 42h-${width - 4}c-3-12-4-28-2-42z`} />;
 }

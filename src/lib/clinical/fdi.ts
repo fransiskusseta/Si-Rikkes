@@ -40,6 +40,41 @@ export function arch(fdi: number): "atas" | "bawah" {
   return quadrant === 1 || quadrant === 2 || quadrant === 5 || quadrant === 6 ? "atas" : "bawah";
 }
 
+export type ToothShape = "incisor" | "canine" | "premolar" | "molar";
+
+/** Incisor, canine, premolar, or molar. Primary teeth have no premolars. */
+export function toothShape(fdi: number): ToothShape | null {
+  if (!isValidFdi(fdi)) return null;
+  const position = fdi % 10;
+  if (position <= 2) return "incisor";
+  if (position === 3) return "canine";
+  if (!isPrimaryFdi(fdi) && (position === 4 || position === 5)) return "premolar";
+  return "molar";
+}
+
+/** Upper teeth face the biting edge down; lower teeth face it up. */
+export function crownDirection(fdi: number): "up" | "down" {
+  return arch(fdi) === "atas" ? "down" : "up";
+}
+
+/** Upper molars have three roots, lower molars two. Other teeth have one. */
+export function rootCount(fdi: number): number | null {
+  const shape = toothShape(fdi);
+  if (shape == null) return null;
+  if (shape !== "molar") return 1;
+  return arch(fdi) === "atas" ? 3 : 2;
+}
+
+export const WISDOM_FDIS = [18, 28, 38, 48] as const;
+
+export function wisdomToggleLabel(shown: boolean): string {
+  return shown ? "Sembunyikan gigi bungsu" : "Tampilkan gigi bungsu (8)";
+}
+
+export function wisdomShownInitially(findings: { fdi?: number | null }[]): boolean {
+  return findings.some((finding) => finding.fdi != null && (WISDOM_FDIS as readonly number[]).includes(finding.fdi));
+}
+
 /** Lay explanation for parents. Includes the FDI number. */
 export function toothLayLabel(fdi: number): string {
   if (!isValidFdi(fdi)) return `gigi ${fdi}`;

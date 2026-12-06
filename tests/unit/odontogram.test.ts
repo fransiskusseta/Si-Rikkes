@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Odontogram, checklistMatch, selectionAfterDentitionChange, toothFindingCount } from "../../src/components/Odontogram";
-import { archTileRows, chartRows, isValidFdi, patientSide, toothLayLabel, toothOnChart } from "../../src/lib/clinical/fdi";
+import { archTileRows, chartRows, crownDirection, isValidFdi, patientSide, rootCount, toothLayLabel, toothOnChart, toothShape, wisdomShownInitially, wisdomToggleLabel } from "../../src/lib/clinical/fdi";
 import { PRESENCE_LABEL } from "../../src/lib/clinical/odontogram";
 import { restoredSection, textChoice } from "../../src/lib/clinical/sectionChoice";
 import {
@@ -101,8 +101,63 @@ describe("tooth tiles", () => {
     expect(html).toContain(">16<");
     expect(html).not.toContain(">18<");
     expect(html).toContain("2 temuan");
-    expect(html).toContain("Tampilkan gigi 8");
+    expect(html).toContain("Tampilkan gigi bungsu (8)");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('data-shape="incisor"');
+    expect(html).toContain('data-shape="canine"');
+    expect(html).toContain('data-shape="premolar"');
+    expect(html).toContain('data-shape="molar"');
+    expect(html).toContain('data-crown="down" data-roots="3" aria-hidden="true"><g transform="translate(0 84) scale(1 -1)">');
+    expect(html).toContain('data-crown="up" data-roots="2" aria-hidden="true"><g>');
+    expect(html).toContain('data-roots="3"');
+    expect(html).toContain('data-roots="2"');
+    expect(html).toContain('class="crown"');
+    expect(html).not.toContain('fill="none"');
     expect(toothFindingCount([finding], 16)).toBe(1);
+    expect(toothShape(11)).toBe("incisor");
+    expect(toothShape(13)).toBe("canine");
+    expect(toothShape(14)).toBe("premolar");
+    expect(toothShape(16)).toBe("molar");
+    expect(toothShape(51)).toBe("incisor");
+    expect(toothShape(53)).toBe("canine");
+    expect(toothShape(54)).toBe("molar");
+    expect(toothShape(55)).toBe("molar");
+    expect(crownDirection(16)).toBe("down");
+    expect(crownDirection(55)).toBe("down");
+    expect(crownDirection(36)).toBe("up");
+    expect(crownDirection(75)).toBe("up");
+    expect(rootCount(16)).toBe(3);
+    expect(rootCount(26)).toBe(3);
+    expect(rootCount(54)).toBe(3);
+    expect(rootCount(36)).toBe(2);
+    expect(rootCount(46)).toBe(2);
+    expect(rootCount(74)).toBe(2);
+    expect(rootCount(11)).toBe(1);
+    expect(wisdomToggleLabel(false)).toBe("Tampilkan gigi bungsu (8)");
+    expect(wisdomToggleLabel(true)).toBe("Sembunyikan gigi bungsu");
+  });
+
+  it("keeps the wisdom switch when third molars are shown and turns it on if an 8 already has a finding", () => {
+    expect(wisdomShownInitially([])).toBe(false);
+    expect(wisdomShownInitially([{ fdi: 18 }])).toBe(true);
+    const html = renderToStaticMarkup(createElement(Odontogram, {
+      teeth: [],
+      findings: [{ ...finding, fdi: 18 }],
+      disabled: false,
+      explicitNormal: false,
+      protocolComplete: false,
+      indexLabel: "Indeks",
+      onAdd: () => {},
+      onDelete: () => {},
+      onPresence: () => {},
+      onHygiene: () => {},
+      onProtocol: () => {},
+      onExplicit: () => {},
+    }));
+    expect(html).toContain(">18<");
+    expect(html).toContain("Sembunyikan gigi bungsu");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain('aria-checked="true"');
   });
 
   it("clears a permanent tooth when switching to baby teeth and toggles a checklist row", () => {
