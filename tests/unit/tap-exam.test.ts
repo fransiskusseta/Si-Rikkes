@@ -40,7 +40,7 @@ describe("tap exam status", () => {
       ear: { kanan: "normal", kiri: "abnormal" },
       earFindings: [{ code: "serumen_sumbatan", side: "kiri" }],
       tonsil: { kanan: 2, kiri: 3 },
-    }))).toContain("Telinga kiri: Serumen obsturan");
+    }))).toContain("Telinga kiri: Serumen obturan");
     expect(thtSummary(ready({ tonsil: { kanan: 2, kiri: 3 } }))).toContain("Tonsil kiri: T3");
   });
 

@@ -61,8 +61,9 @@ export async function accessTokenForData(
   read: () => Promise<string | null>,
 ): Promise<string | null> {
   await gate.initial;
-  const fromClient = await read();
-  return fromClient || gate.latched();
+  const latched = gate.latched();
+  if (latched) return latched;
+  return (await read()) || null;
 }
 
 /** Run a data call only after the gate has a user token. Used by the exam page. */
@@ -140,6 +141,13 @@ export function noteSignedOut(storage: KeyValue | null = browserStorage()): void
 export function beginLogout(storage: KeyValue | null = browserStorage()): void {
   blockReturn = true;
   noteSignedOut(storage);
+}
+
+/** Leave the screen first. Sign-out continues after navigation. */
+export function leaveImmediately(navigate: (to: string) => void, signOut: () => Promise<unknown>, storage: KeyValue | null = browserStorage()): void {
+  beginLogout(storage);
+  navigate("/masuk");
+  void signOut();
 }
 
 export function endLogoutRedirect(): void {

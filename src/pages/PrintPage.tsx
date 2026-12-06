@@ -20,7 +20,7 @@ export function PrintPage() {
       const [eventResult, peopleResult, examResult] = await Promise.all([
         supabase!.from("events").select("name, event_date, location, institution_name, school_name").eq("id", eventId).single(),
         supabase!.from("participants").select("id, participant_no, full_name, sex, event_classes(name, sort_order), event_groups(code)").eq("event_id", eventId),
-        supabase!.from("examinations").select(`participant_id, status, outcome, normal_explicit, verified_at, recommendation, not_done_reason,
+        supabase!.from("examinations").select(`participant_id, status, outcome, normal_explicit, verified_at, recommendation, anjuran_text, not_done_reason,
           event_stations(code),
           general_results(weight_kg, height_cm, bmi, bmi_z, nutrition_label, nutrition_reason, complaint, physical_findings, other_findings),
           dental_tooth_status(fdi, presence),
@@ -55,6 +55,7 @@ export function PrintPage() {
           verified: Boolean(row.verified_at),
           verifierName: null,
           recommendation: (row.recommendation as string | null) ?? null,
+          anjuranText: (row.anjuran_text as string | null) ?? null,
           notDoneReason: (row.not_done_reason as string | null) ?? null,
           general: general ? {
             weightKg: num(general.weight_kg),

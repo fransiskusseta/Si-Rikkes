@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
-import { errorText } from "../lib/api";
+import { authToken, errorText } from "../lib/api";
 import { useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import {
   cameraErrorMessage,
@@ -61,10 +61,15 @@ export function IdentifyPage() {
       setMessage("Supabase belum dikonfigurasi.");
       return;
     }
+    const token = await authToken();
+    if (!token) {
+      setMessage(errorText({ code: "401", message: "session_missing" }));
+      return;
+    }
     setSearching(true);
     setMessage("Mencari…");
     try {
-      const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId);
+      const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId).setHeader("Authorization", `Bearer ${token}`);
       const { data, error } = hex
         ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
         : await request.eq("participant_no", value).maybeSingle();

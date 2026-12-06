@@ -32,7 +32,7 @@ export function errorText(error: { message?: string; code?: string; status?: num
   if (message.includes("umum_incomplete_for_normal")) return "Berat, tinggi, dan keluhan wajib diisi sebelum menyatakan umum normal.";
   if (message.includes("kelainan_needs")) return "Temuan atau catatan wajib diisi sebelum menyatakan ada kelainan.";
   if (message.includes("forbidden") || error?.code === "42501") return "Tidak ada izin.";
-  if (message.includes("violates check constraint")) return "Nilai tidak lolos validasi server. Tidak disimpan.";
+  if (message.includes("violates check constraint")) return "Simpanan ditolak server. Ulangi simpan; tidak ada bagian yang masuk.";
   return message || "Gagal menyimpan. Server belum mengonfirmasi.";
 }
 

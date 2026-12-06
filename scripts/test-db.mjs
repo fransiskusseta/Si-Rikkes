@@ -28,6 +28,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql");
   psqlFile("supabase/migrations/20261206140000_bmi_for_age_status.sql");
   psqlFile("supabase/migrations/20261206150000_ent_tap_findings.sql");
+  psqlFile("supabase/migrations/20261206160000_atomic_station_save.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -758,6 +759,78 @@ await check("new THT codes are accepted and old tonsil rows still fit", async ()
   assert(flags.serumen === true && flags.otitis === true && flags.rinore === true, JSON.stringify(flags));
 });
 
+await check("THT save stores findings and Ada kelainan together, including explicit Normal", async () => {
+  const thtUser = ids.users["petugas-tht@si-rikkes.invalid"];
+  const saved = await asRole("authenticated", thtUser, async (client) => {
+    const exam = (await client.query(
+      `select e.id, e.version from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K3-07' and s.code = 'tht' and p.event_id = $1`,
+      [ids.event],
+    )).rows[0];
+    await client.query("savepoint before_bad");
+    let rejected = false;
+    try {
+      await client.query(
+        "select public.save_station_visit($1,$2,$3,'kelainan',$4,false,$5::jsonb)",
+        [exam.id, exam.version, randomUUID(), "Rujuk", JSON.stringify({ station: "umum" })],
+      );
+    } catch (error) {
+      rejected = error.code === "23514";
+      await client.query("rollback to savepoint before_bad");
+    }
+    const payload = {
+      station: "tht",
+      hearing_performed: true,
+      hearing_method: "tes bisik",
+      hearing_right: "normal",
+      hearing_left: "normal",
+      hearing_impression: "normal",
+      notes: null,
+      findings: [
+        { code: "serumen_sumbatan", side: "kiri", detail: null },
+        { code: "tonsil_t1", side: "kanan", detail: null },
+        { code: "tonsil_t3", side: "kiri", detail: null },
+      ],
+      sections: {
+        telinga_kanan: "normal",
+        telinga_kiri: "abnormal",
+        hidung: "normal",
+        pendengaran: "ya",
+        tonsil_kanan: "1",
+        tonsil_kiri: "3",
+      },
+    };
+    await client.query(
+      "select public.save_station_visit($1,$2,$3,'kelainan',$4,false,$5::jsonb)",
+      [exam.id, exam.version, randomUUID(), "Rujuk untuk evaluasi tonsil. Rujuk untuk pembersihan serumen obturan", JSON.stringify(payload)],
+    );
+    const row = (await client.query(
+      `select e.status, e.outcome, e.recommendation, e.anjuran_text, e.normal_explicit,
+              r.hearing_impression, r.section_choices
+       from public.examinations e
+       join public.ent_results r on r.examination_id = e.id
+       where e.id = $1`,
+      [exam.id],
+    )).rows[0];
+    const findings = (await client.query(
+      "select code, side from public.ent_findings where examination_id = $1 order by code, side",
+      [exam.id],
+    )).rows;
+    return { rejected, row, findings };
+  });
+  assert(saved.rejected, "a mismatched station must not commit");
+  assert(saved.row.status === "selesai" && saved.row.outcome === "kelainan", JSON.stringify(saved.row));
+  assert(saved.row.recommendation === "rujukan", saved.row.recommendation);
+  assert(String(saved.row.anjuran_text).includes("serumen obturan"), saved.row.anjuran_text);
+  assert(saved.row.hearing_impression === "normal", saved.row.hearing_impression);
+  assert(saved.row.section_choices.telinga_kanan === "normal" && saved.row.section_choices.hidung === "normal", JSON.stringify(saved.row.section_choices));
+  assert(saved.findings.some((item) => item.code === "serumen_sumbatan" && item.side === "kiri"), JSON.stringify(saved.findings));
+  assert(saved.findings.some((item) => item.code === "tonsil_t1" && item.side === "kanan"), JSON.stringify(saved.findings));
+  assert(saved.findings.some((item) => item.code === "tonsil_t3" && item.side === "kiri"), JSON.stringify(saved.findings));
+});
+
 await check("other-event admin cannot be used to read this event's dashboard", async () => {
   await expectError(
     () => asRole("authenticated", admin2, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
@@ -800,6 +873,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql",
     "supabase/migrations/20261206140000_bmi_for_age_status.sql",
     "supabase/migrations/20261206150000_ent_tap_findings.sql",
+    "supabase/migrations/20261206160000_atomic_station_save.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

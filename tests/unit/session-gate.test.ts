@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { errorText } from "../../src/lib/api";
 import {
+  accessTokenForData,
   authGate,
   beginLogout,
+  leaveImmediately,
   consumeReturn,
   createSessionGate,
   endLogoutRedirect,
@@ -142,6 +144,38 @@ describe("exam route reload waits for the session", () => {
     noteSignedOut(memory());
     expect(student).toBeNull();
     stop();
+  });
+
+  it("reuses the latched session and leaves before sign-out finishes", async () => {
+    const { auth, emit } = deferredAuth();
+    const gate = createSessionGate(auth);
+    let reads = 0;
+    const pending = accessTokenForData(gate, async () => {
+      reads += 1;
+      return "from-storage";
+    });
+    emit("INITIAL_SESSION", { access_token: "stored-before-init" });
+    await expect(pending).resolves.toBe("stored-before-init");
+    expect(reads).toBe(0);
+    const started = performance.now();
+    for (let i = 0; i < 2000; i += 1) {
+      await accessTokenForData(gate, async () => {
+        reads += 1;
+        return null;
+      });
+    }
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(reads).toBe(0);
+    const order: string[] = [];
+    let release = () => {};
+    const hang = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    leaveImmediately(() => order.push("navigate"), () => hang.then(() => order.push("signed-out")), memory());
+    expect(order).toEqual(["navigate"]);
+    release();
+    await hang;
+    expect(order).toEqual(["navigate", "signed-out"]);
   });
 
   it("says the session ended when the RPC is rejected as anonymous", () => {

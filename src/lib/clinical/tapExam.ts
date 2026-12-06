@@ -13,7 +13,7 @@ export const TONSIL_GRADES: { grade: TonsilGrade; code: string; label: string; c
 
 export const EAR_CHIPS: { code: string; label: string }[] = [
   { code: "serumen", label: "Serumen" },
-  { code: "serumen_sumbatan", label: "Serumen obsturan" },
+  { code: "serumen_sumbatan", label: "Serumen obturan" },
   { code: "otitis_eksterna", label: "Otitis eksterna" },
   { code: "membran_sekret", label: "Membran timpani tidak intak / ada sekret" },
   { code: "visualisasi_tidak_memungkinkan", label: "Liang telinga tidak dapat divisualisasi" },
@@ -168,7 +168,7 @@ export function thtSummary(state: ThtState): string {
 export function suggestAnjuran(state: ThtState): string {
   const notes: string[] = [];
   const ears = state.earFindings.map((item) => item.code);
-  if (ears.includes("serumen_sumbatan")) notes.push("Rujuk untuk pembersihan serumen");
+  if (ears.includes("serumen_sumbatan")) notes.push("Rujuk untuk pembersihan serumen obturan");
   if (ears.includes("otitis_eksterna")) notes.push("Rujuk untuk pengobatan otitis eksterna");
   if (ears.includes("membran_sekret") || ears.includes("kelainan_membran")) notes.push("Rujuk THT, curiga OMA/OMSK");
   if (ears.includes("visualisasi_tidak_memungkinkan")) notes.push("Ulangi pemeriksaan telinga saat liang dapat dilihat");

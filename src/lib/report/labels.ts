@@ -55,7 +55,7 @@ export const LESION_LABEL: Record<string, string> = {
 
 export const ENT_LABEL: Record<string, string> = {
   serumen: "Serumen",
-  serumen_sumbatan: "Serumen obsturan",
+  serumen_sumbatan: "Serumen obturan",
   kelainan_liang: "Kelainan liang telinga",
   kelainan_membran: "Membran timpani tidak intak",
   membran_sekret: "Membran timpani tidak intak / ada sekret",

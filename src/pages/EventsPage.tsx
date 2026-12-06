@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { authToken } from "../lib/api";
+import { leaveImmediately } from "../lib/sessionGate";
 import { supabase } from "../lib/supabase";
 
 interface EventRow { id: string; name: string; event_date: string; location: string; status: string }
@@ -7,13 +9,20 @@ interface EventRow { id: string; name: string; event_date: string; location: str
 export function EventsPage() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<EventRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
   async function load() {
-    const { data, error } = await supabase!.from("events").select("id, name, event_date, location, status").order("event_date");
+    const token = await authToken();
+    if (!supabase || !token) {
+      setLoaded(true);
+      return;
+    }
+    const { data, error } = await supabase.from("events").select("id, name, event_date, location, status").order("event_date").setHeader("Authorization", `Bearer ${token}`);
     if (error) setMessage(error.message);
-    else setRows(data as EventRow[]);
+    else setRows((data ?? []) as EventRow[]);
+    setLoaded(true);
   }
 
   useEffect(() => { void load(); }, []);
@@ -22,11 +31,12 @@ export function EventsPage() {
     <main>
       <header className="app-header">
         <strong>SI-RIKKES</strong>
-        <button type="button" className="secondary" onClick={() => supabase?.auth.signOut().then(() => navigate("/"))}>Keluar</button>
+        <button type="button" className="secondary" onClick={() => leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut() ?? Promise.resolve())}>Keluar</button>
       </header>
       <div className="card">
         <h1>Kegiatan</h1>
-        {rows.length === 0 && <p>Belum ada kegiatan pada akun ini. Admin yang sudah punya kegiatan dapat membuat kegiatan baru. Admin pertama ditambahkan lewat SQL oleh pemilik proyek.</p>}
+        {!loaded && <p role="status">Memuat kegiatan…</p>}
+        {loaded && rows.length === 0 && <p>Belum ada kegiatan pada akun ini. Admin yang sudah punya kegiatan dapat membuat kegiatan baru. Admin pertama ditambahkan lewat SQL oleh pemilik proyek.</p>}
         <ul>
           {rows.map((row) => (
             <li key={row.id}><Link to={`/kegiatan/${row.id}`}>{row.name}</Link> · {row.event_date} · {row.location} · {row.status}</li>

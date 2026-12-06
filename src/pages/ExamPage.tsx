@@ -35,16 +35,17 @@ interface ExamBundle {
   status: string;
   outcome: string;
   recommendation: string | null;
+  anjuran_text: string | null;
   normal_explicit: boolean;
   verified_at: string | null;
   not_done_reason: string | null;
   general: { weight_kg: number | null; height_cm: number | null; bmi: number | null; bmi_z: number | null; nutrition_label: string | null; nutrition_reason: string | null; complaint: string | null; physical_findings: string | null; other_findings: string | null } | null;
   teeth: { fdi: number; presence: string }[];
   findings: DentalFinding[];
-  meta: { explicit_normal_recorded: boolean; protocol_complete: boolean; index_status: string; dmft_total: number | null; perm_total: number | null; index_note: string | null } | null;
-  ent: { hearing_performed: boolean; hearing_method: string | null; hearing_right: string | null; hearing_left: string | null; hearing_impression: string; notes: string | null } | null;
+  meta: { explicit_normal_recorded: boolean; protocol_complete: boolean; index_status: string; dmft_total: number | null; perm_total: number | null; index_note: string | null; section_choices: Record<string, string> | null } | null;
+  ent: { hearing_performed: boolean; hearing_method: string | null; hearing_right: string | null; hearing_left: string | null; hearing_impression: string; notes: string | null; section_choices: Record<string, string> | null } | null;
   entFindings: { id: string; code: string; side: string; detail: string | null }[];
-  eye: { method: string | null; distance_m: number | null; correction: string | null; visus_od: string | null; visus_os: string | null; notes: string | null } | null;
+  eye: { method: string | null; distance_m: number | null; correction: string | null; visus_od: string | null; visus_os: string | null; notes: string | null; section_choices: Record<string, string> | null } | null;
   eyeFindings: { id: string; code: string; side: string; detail: string | null }[];
 }
 
@@ -144,15 +145,15 @@ export function ExamPage() {
     }
     const { data, error } = await supabase!
       .from("examinations")
-      .select(`id, version, status, outcome, recommendation, normal_explicit, verified_at, not_done_reason,
+      .select(`id, version, status, outcome, recommendation, anjuran_text, normal_explicit, verified_at, not_done_reason,
         event_stations(code),
         general_results(weight_kg, height_cm, bmi, bmi_z, nutrition_label, nutrition_reason, complaint, physical_findings, other_findings),
         dental_tooth_status(fdi, presence),
         dental_findings(id, finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion, detail),
-        dental_exam_meta(explicit_normal_recorded, protocol_complete, index_status, dmft_total, perm_total, index_note),
-        ent_results(hearing_performed, hearing_method, hearing_right, hearing_left, hearing_impression, notes),
+        dental_exam_meta(explicit_normal_recorded, protocol_complete, index_status, dmft_total, perm_total, index_note, section_choices),
+        ent_results(hearing_performed, hearing_method, hearing_right, hearing_left, hearing_impression, notes, section_choices),
         ent_findings(id, code, side, detail),
-        eye_results(method, distance_m, correction, visus_od, visus_os, notes),
+        eye_results(method, distance_m, correction, visus_od, visus_os, notes, section_choices),
         eye_findings(id, code, side, detail)`)
       .eq("participant_id", participantId)
       .setHeader("Authorization", `Bearer ${token}`);
@@ -192,6 +193,7 @@ export function ExamPage() {
       status: String(row.status),
       outcome: String(row.outcome),
       recommendation: (row.recommendation as string | null) ?? null,
+      anjuran_text: (row.anjuran_text as string | null) ?? null,
       normal_explicit: Boolean(row.normal_explicit),
       verified_at: (row.verified_at as string | null) ?? null,
       not_done_reason: (row.not_done_reason as string | null) ?? null,
@@ -480,25 +482,22 @@ function GeneralForm(props: {
       }
       setUmumGaps([]);
       props.onSave([
-        (version) => rpc("save_general", {
+        (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
-          p_weight: weight === "" ? null : Number(weight),
-          p_height: height === "" ? null : Number(height),
-          p_complaint: complaint,
-          p_physical: physical,
-          p_other: other,
-        }),
-        (version) => rpc("set_exam_workflow", {
-          p_examination_id: props.exam.id,
-          p_expected_version: version,
-          p_mutation_id: newMutationId(),
-          p_status: "selesai",
           p_outcome: derived.outcome,
           p_recommendation: derived.outcome === "normal" ? "Tidak perlu tindak lanjut" : "Perlu evaluasi sesuai temuan",
-          p_not_done_reason: null,
           p_normal_explicit: derived.outcome === "normal",
+          p_payload: {
+            station: "umum",
+            weight: weight === "" ? null : Number(weight),
+            height: height === "" ? null : Number(height),
+            complaint,
+            physical,
+            other,
+            sections: { keluhan: keluhanChoice, fisik: fisikChoice },
+          },
         }),
       ]);
     }}>
@@ -541,7 +540,9 @@ function EntForm(props: {
   onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
   const completed = props.exam.status === "selesai";
+  const sections = props.exam.ent?.section_choices ?? {};
   const earCodes = [...EAR_CHIPS.map((item) => item.code), "kelainan_liang", "kelainan_membran"];
+  const marked = (key: string, fallback: Choice): Choice => sections[key] === "normal" || sections[key] === "abnormal" ? sections[key] : fallback;
   const initialTonsil = (side: "kanan" | "kiri"): TonsilGrade | null => {
     const found = props.exam.entFindings.find((item) => item.side === side && tonsilGradeFromCode(item.code) != null);
     return found ? tonsilGradeFromCode(found.code) : null;
@@ -549,8 +550,8 @@ function EntForm(props: {
   const methodRaw = props.exam.ent?.hearing_method ?? "";
   const methodKind: ThtState["method"] = methodRaw === "tes bisik" || methodRaw === "garpu tala" ? methodRaw : methodRaw ? "lainnya" : "";
   const [ear, setEar] = useState<{ kanan: Choice; kiri: Choice }>({
-    kanan: choiceFromSide(props.exam.entFindings, "kanan", earCodes, completed && props.exam.outcome === "normal"),
-    kiri: choiceFromSide(props.exam.entFindings, "kiri", earCodes, completed && props.exam.outcome === "normal"),
+    kanan: marked("telinga_kanan", choiceFromSide(props.exam.entFindings, "kanan", earCodes, completed && props.exam.outcome === "normal")),
+    kiri: marked("telinga_kiri", choiceFromSide(props.exam.entFindings, "kiri", earCodes, completed && props.exam.outcome === "normal")),
   });
   const [earFindings, setEarFindings] = useState(props.exam.entFindings.filter((item) => earCodes.includes(item.code) && (item.side === "kanan" || item.side === "kiri")).map((item) => ({ code: item.code, side: item.side as "kanan" | "kiri" })));
   const [hearing, setHearing] = useState<HearingChoice>(props.exam.ent ? (props.exam.ent.hearing_performed ? "ya" : "tidak") : "unset");
@@ -561,13 +562,13 @@ function EntForm(props: {
     kanan: hearSide(props.exam.ent?.hearing_right ?? null),
     kiri: hearSide(props.exam.ent?.hearing_left ?? null),
   });
-  const [nose, setNose] = useState<Choice>(props.exam.entFindings.some((item) => item.side === "hidung") ? "abnormal" : completed && props.exam.outcome === "normal" ? "normal" : "unset");
+  const [nose, setNose] = useState<Choice>(marked("hidung", props.exam.entFindings.some((item) => item.side === "hidung") ? "abnormal" : completed && props.exam.outcome === "normal" ? "normal" : "unset"));
   const [noseFindings, setNoseFindings] = useState(props.exam.entFindings.filter((item) => item.side === "hidung").map((item) => item.code));
   const [tonsil, setTonsil] = useState<{ kanan: TonsilGrade | null; kiri: TonsilGrade | null }>({ kanan: initialTonsil("kanan"), kiri: initialTonsil("kiri") });
   const [throatFindings, setThroatFindings] = useState(props.exam.entFindings.filter((item) => item.code === "faringitis" || (item.code === "lainnya" && item.side === "tenggorok")).map((item) => item.code));
   const [notes, setNotes] = useState(props.exam.ent?.notes ?? "");
-  const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
-  const [anjuranEdited, setAnjuranEdited] = useState(Boolean(props.exam.recommendation));
+  const [anjuran, setAnjuran] = useState(props.exam.anjuran_text || props.exam.recommendation || "");
+  const [anjuranEdited, setAnjuranEdited] = useState(Boolean(props.exam.anjuran_text));
   const [gaps, setGaps] = useState<string[]>([]);
   const state: ThtState = { ear, earFindings, hearing, method, methodNote, hear, nose, noseFindings, tonsil, throatFindings };
   const summary = thtSummary(state);
@@ -595,25 +596,27 @@ function EntForm(props: {
       }
       setGaps([]);
       props.onSave([
-        (version) => rpc("upsert_ent", {
+        (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
+          p_outcome: derived.outcome,
+          p_recommendation: shownAnjuran || null,
+          p_normal_explicit: derived.outcome === "normal",
           p_payload: {
+            station: "tht",
             ...hearingRow,
             notes,
             findings: thtFindings(state).map((item) => ({ ...item, detail: null })),
+            sections: {
+              telinga_kanan: state.ear.kanan,
+              telinga_kiri: state.ear.kiri,
+              hidung: state.nose,
+              pendengaran: state.hearing,
+              tonsil_kanan: state.tonsil.kanan == null ? "" : String(state.tonsil.kanan),
+              tonsil_kiri: state.tonsil.kiri == null ? "" : String(state.tonsil.kiri),
+            },
           },
-        }),
-        (version) => rpc("set_exam_workflow", {
-          p_examination_id: props.exam.id,
-          p_expected_version: version,
-          p_mutation_id: newMutationId(),
-          p_status: "selesai",
-          p_outcome: derived.outcome,
-          p_recommendation: shownAnjuran || null,
-          p_not_done_reason: null,
-          p_normal_explicit: derived.outcome === "normal",
         }),
       ]);
     }}>
@@ -708,7 +711,8 @@ function EyeForm(props: {
   const [method, setMethod] = useState(props.exam.eye?.method ?? "Snellen");
   const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
   const [findings, setFindings] = useState(props.exam.eyeFindings.map((finding) => `${finding.code}|${finding.side}`));
-  const [mataChoice, setMataChoice] = useState<Choice>(props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset");
+  const savedMata = props.exam.eye?.section_choices?.mata;
+  const [mataChoice, setMataChoice] = useState<Choice>(savedMata === "normal" || savedMata === "abnormal" ? savedMata : props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset");
   const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
   const osOk = os === "" || isValidVisus(os);
@@ -730,33 +734,27 @@ function EyeForm(props: {
       }
       setMataGaps([]);
       props.onSave([
-        (version) => rpc("upsert_eye", {
+        (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
+          p_outcome: derived.outcome,
+          p_recommendation: derived.outcome === "kelainan" ? "Rujuk untuk pemeriksaan mata" : "Tidak perlu tindak lanjut",
+          p_normal_explicit: derived.outcome === "normal",
           p_payload: {
+            station: "mata",
             method,
             distance_m: 6,
             correction,
             visus_od: od || null,
             visus_os: os || null,
-            refraction_performed: false,
             notes: "Tidak ada program pembagian kacamata.",
             findings: findings.map((item) => {
               const [code, side] = item.split("|");
               return { code, side, detail: null };
             }),
+            sections: { mata: mataChoice },
           },
-        }),
-        (version) => rpc("set_exam_workflow", {
-          p_examination_id: props.exam.id,
-          p_expected_version: version,
-          p_mutation_id: newMutationId(),
-          p_status: "selesai",
-          p_outcome: derived.outcome,
-          p_recommendation: derived.outcome === "kelainan" ? "Rujuk untuk pemeriksaan mata" : "Tidak perlu tindak lanjut",
-          p_not_done_reason: null,
-          p_normal_explicit: derived.outcome === "normal",
         }),
       ]);
     }}>
@@ -804,7 +802,8 @@ function GigiStatus(props: {
   onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
   const blocking = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik");
-  const [choice, setChoice] = useState<Choice>(blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset");
+  const savedGigi = props.exam.meta?.section_choices?.gigi;
+  const [choice, setChoice] = useState<Choice>(savedGigi === "normal" || savedGigi === "abnormal" ? savedGigi : blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset");
   const [gaps, setGaps] = useState<string[]>([]);
   const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
   const summary = blocking.map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
@@ -827,26 +826,21 @@ function GigiStatus(props: {
       const chart = chartRows("permanen");
       const fdis = props.exam.teeth.length > 0 ? props.exam.teeth.map((tooth) => tooth.fdi) : [...chart.upper.flat(), ...chart.lower.flat()];
       const recommendation = derived.outcome === "kelainan" ? (anjuran || "Rujuk untuk perawatan gigi") : "Tidak perlu tindak lanjut";
-      const steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>> = [];
-      if (derived.outcome === "normal" && !props.exam.meta?.explicit_normal_recorded) {
-        steps.push((version) => rpc("record_explicit_normal", {
+      props.onSave([
+        (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
-          p_fdis: fdis,
-        }));
-      }
-      steps.push((version) => rpc("set_exam_workflow", {
-        p_examination_id: props.exam.id,
-        p_expected_version: version,
-        p_mutation_id: newMutationId(),
-        p_status: "selesai",
-        p_outcome: derived.outcome,
-        p_recommendation: recommendation,
-        p_not_done_reason: null,
-        p_normal_explicit: derived.outcome === "normal",
-      }));
-      props.onSave(steps);
+          p_outcome: derived.outcome,
+          p_recommendation: recommendation,
+          p_normal_explicit: derived.outcome === "normal",
+          p_payload: {
+            station: "gigi",
+            explicit_fdis: derived.outcome === "normal" ? fdis : null,
+            sections: { gigi: derived.outcome },
+          },
+        }),
+      ]);
     }}>
       <h3>Gigi dan mulut</h3>
       <div className="tap-pair">

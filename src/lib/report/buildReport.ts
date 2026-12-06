@@ -49,6 +49,7 @@ export interface ReportExam {
   verified: boolean;
   verifierName: string | null;
   recommendation: string | null;
+  anjuranText?: string | null;
   notDoneReason: string | null;
   general?: {
     weightKg: number | null;
@@ -272,7 +273,8 @@ function sectionLines(exam: ReportExam): string[] {
     lines.push("Tidak ada program pembagian kacamata pada kegiatan ini.");
     if (eye.notes) lines.push(eye.notes);
   }
-  if (exam.recommendation) {
+  if (exam.anjuranText) lines.push(`Anjuran: ${exam.anjuranText}`);
+  else if (exam.recommendation) {
     lines.push(`Anjuran: ${RECOMMENDATION_LABEL[exam.recommendation] ?? exam.recommendation}`);
   }
   if (exam.verifierName) lines.push(`Disahkan: ${exam.verifierName}`);

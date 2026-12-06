@@ -13,7 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ParticipantsPage } from "./pages/ParticipantsPage";
 import { PrintPage } from "./pages/PrintPage";
 import { StaffPage } from "./pages/StaffPage";
-import { authGate, beginLogout, isSessionFailure, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
+import { authGate, isSessionFailure, leaveImmediately, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
 import { supabase } from "./lib/supabase";
 
 export interface Membership {
@@ -166,11 +166,7 @@ function EventShell() {
         <button
           type="button"
           className="secondary"
-          onClick={async () => {
-            beginLogout();
-            await supabase?.auth.signOut();
-            navigate("/masuk", { replace: true });
-          }}
+          onClick={() => leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut() ?? Promise.resolve())}
         >
           Keluar
         </button>
