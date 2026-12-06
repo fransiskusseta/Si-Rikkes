@@ -1,5 +1,7 @@
-# Static site only. This file was NOT applied to Render in this change.
-# Do not attach databases, workers, or existing Docadox / Buddy services.
+# Static site only. Do not attach databases, workers, or Docadox / Buddy services.
+# The Render API did not apply routes below. Set the same rewrite in the dashboard
+# (Redirects/Rewrites: source /*, destination /index.html, action Rewrite).
+# The app uses BrowserRouter, so deep links 404 until that rewrite exists.
 # Set VITE_SUPABASE_PUBLISHABLE_KEY in the dashboard. Do not put a service_role key here.
 services:
   - type: web

@@ -9,8 +9,12 @@ function clientConfig() {
   return { host: "/var/run/postgresql", database };
 }
 
+function psqlFileOn(dbName, file) {
+  execFileSync("psql", ["-d", dbName, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
+}
+
 function psqlFile(file) {
-  execFileSync("psql", ["-d", database, "-v", "ON_ERROR_STOP=1", "-q", "-f", file], { stdio: "pipe" });
+  psqlFileOn(database, file);
 }
 
 if (process.env.SKIP_DB_SETUP !== "1") {
@@ -20,6 +24,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206100000_schema.sql");
   psqlFile("supabase/migrations/20261206110000_rls.sql");
   psqlFile("supabase/migrations/20261206120000_functions.sql");
+  psqlFile("supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -706,6 +711,98 @@ await check("other-event admin cannot be used to read this event's dashboard", a
     () => asRole("authenticated", admin2, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
     "42501",
   );
+});
+
+await check("validator search_path is pinned and dental touch trigger is not executable by anon", async () => {
+  const row = await withClient(async (client) => {
+    const priv = await client.query(
+      `select has_function_privilege('anon', 'public.tg_touch_dental()', 'execute') as anon_exec,
+              has_function_privilege('authenticated', 'public.tg_touch_dental()', 'execute') as auth_exec`,
+    );
+    const paths = await client.query(
+      `select p.proname, p.proconfig
+       from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public'
+         and p.proname in ('is_valid_fdi', 'is_valid_visus', 'ent_finding_ok', 'dental_finding_shape_ok')`,
+    );
+    return { priv: priv.rows[0], paths: paths.rows };
+  });
+  assert(row.priv.anon_exec === false && row.priv.auth_exec === false, JSON.stringify(row.priv));
+  assert(row.paths.length === 4, "expected four validator functions");
+  for (const fn of row.paths) {
+    const config = (fn.proconfig ?? []).join(",");
+    assert(config.includes("search_path=public, pg_catalog"), `${fn.proname} ${config}`);
+  }
+});
+
+await check("hosted seed leaves auth refs null and first-admin SQL matches the schema", async () => {
+  const hostedDb = "si_rikkes_hosted_seed";
+  execFileSync("dropdb", ["--if-exists", hostedDb], { stdio: "pipe" });
+  execFileSync("createdb", [hostedDb], { stdio: "pipe" });
+  for (const file of [
+    "supabase/tests/00_local_auth_stub.sql",
+    "supabase/migrations/20261206100000_schema.sql",
+    "supabase/migrations/20261206110000_rls.sql",
+    "supabase/migrations/20261206120000_functions.sql",
+    "supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql",
+    "supabase/seed/synthetic_hosted.sql",
+  ]) {
+    psqlFileOn(hostedDb, file);
+  }
+  psqlFileOn(hostedDb, "supabase/seed/synthetic_hosted.sql");
+  const client = new Client({ host: "/var/run/postgresql", database: hostedDb });
+  await client.connect();
+  try {
+    const people = await client.query(
+      `select count(*)::int as n from public.participants p
+       join public.events e on e.id = p.event_id
+       where e.school_name = 'SDN 02 Tanjungpinang Kota'`,
+    );
+    assert(people.rows[0].n === 150, String(people.rows[0].n));
+    const empty = await client.query(
+      `select
+         (select count(*)::int from auth.users) as users,
+         (select count(*)::int from public.staff_profiles) as profiles,
+         (select count(*)::int from public.event_memberships) as members,
+         (select count(*)::int from public.events where created_by is not null) as created_by,
+         (select count(*)::int from public.examinations where examiner_user_id is not null or verified_by is not null or verified_at is not null) as exam_users,
+         (select count(*)::int from public.report_print_jobs) as prints`,
+    );
+    assert(empty.rows[0].users === 0, JSON.stringify(empty.rows[0]));
+    assert(empty.rows[0].profiles === 0 && empty.rows[0].members === 0, JSON.stringify(empty.rows[0]));
+    assert(empty.rows[0].created_by === 0 && empty.rows[0].exam_users === 0 && empty.rows[0].prints === 0, JSON.stringify(empty.rows[0]));
+    const index = await client.query(
+      `select m.index_status, m.dmft_total, m.perm_total
+       from public.dental_exam_meta m
+       join public.examinations e on e.id = m.examination_id
+       join public.participants p on p.id = e.participant_id
+       where p.participant_no = 'K2-01'`,
+    );
+    assert(index.rows[0].index_status === "lengkap", JSON.stringify(index.rows[0]));
+    assert(Number(index.rows[0].dmft_total) === 3 && Number(index.rows[0].perm_total) === 3, JSON.stringify(index.rows[0]));
+    await client.query(
+      `insert into auth.users (id, email) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'admin@example.com')`,
+    );
+  } finally {
+    await client.end();
+  }
+  psqlFileOn(hostedDb, "supabase/bootstrap/first_admin.sql");
+  const after = new Client({ host: "/var/run/postgresql", database: hostedDb });
+  await after.connect();
+  try {
+    const row = await after.query(
+      `select m.role, m.station_id, m.status, p.full_name
+       from public.event_memberships m
+       join public.staff_profiles p on p.user_id = m.user_id
+       where m.event_id = '30cd5838-4d10-4f00-93ef-a2c61550e658'`,
+    );
+    assert(row.rowCount === 1, "bootstrap did not insert one admin");
+    assert(row.rows[0].role === "admin" && row.rows[0].station_id == null && row.rows[0].status === "active", JSON.stringify(row.rows[0]));
+    assert(row.rows[0].full_name === "Admin SI-RIKKES", row.rows[0].full_name);
+  } finally {
+    await after.end();
+  }
 });
 
 console.log(`\nDB tests: ${passed} passed, ${failed} failed`);

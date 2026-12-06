@@ -24,6 +24,9 @@ Jalankan berurutan di SQL editor proyek `si-rikkes` (peran postgres), atau `supa
 1. `supabase/migrations/20261206100000_schema.sql`
 2. `supabase/migrations/20261206110000_rls.sql`
 3. `supabase/migrations/20261206120000_functions.sql`
+4. `supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql`
+
+Berkas keempat sudah terpasang langsung di proyek hosting (cabut `EXECUTE` pada `public.tg_touch_dental()` dari `public`, `anon`, dan `authenticated`; `search_path = public, pg_catalog` pada `is_valid_fdi`, `is_valid_visus`, `ent_finding_ok`, dan `dental_finding_shape_ok`). Jangan menjalankannya dua kali jika histori migrasi hosting sudah mencatat versi itu. Salinan di repo membuat checkout sama dengan database.
 
 RLS memaksa penolakan bawaan. `anon` tidak mendapat hak baca tabel. Peran aplikasi ada di `event_memberships`, bukan di `user_metadata`.
 
@@ -35,15 +38,23 @@ Langkah manual yang tidak bisa dilakukan dari SQL aplikasi:
 
 ## Seed sintetis
 
-`supabase/seed/synthetic.sql` untuk Postgres lokal yang sudah memakai `supabase/tests/00_local_auth_stub.sql`. Isinya 150 siswa SDN sintetis (6 kelas, kelompok A 38, B 37, C 38, D 37), 600 pemeriksaan, plus satu kegiatan lain untuk uji isolasi. Termasuk banyak temuan gigi, data parsial, rujukan, pengukuran ekstrem yang masih lolos batas, dan pos yang belum diperiksa.
+`supabase/seed/synthetic.sql` untuk Postgres lokal yang sudah memakai `supabase/tests/00_local_auth_stub.sql`. Isinya 150 siswa SDN sintetis (6 kelas, kelompok A 38, B 37, C 38, D 37), 600 pemeriksaan, akun staf stub, plus satu kegiatan lain untuk uji isolasi. Termasuk banyak temuan gigi, data parsial, rujukan, pengukuran ekstrem yang masih lolos batas, dan pos yang belum diperiksa.
 
-Jangan menjalankan berkas itu di proyek hosting: ia menulis `auth.users` versi stub. Hasil uji lokal yang memakai seed ini tidak sama dengan data acara.
+Jangan menjalankan berkas itu di proyek hosting: ia menulis `auth.users`.
 
-Buat ulang berkas seed setelah mengubah kohort:
+`supabase/seed/synthetic_hosted.sql` aman untuk SQL editor proyek `oebrrokxmtlbkzrggrlc` setelah migrasi. Berkas itu tidak menulis `auth.users`, `public.staff_profiles`, atau `public.event_memberships`. `created_by`, `examiner_user_id`, `verified_by`, dan `verified_at` dibiarkan null. `examinations_verify_chk` hanya mengizinkan pengesahan jika `verified_at` dan `verified_by` sama-sama terisi, jadi baris ini tetap berisi temuan klinis tetapi belum disahkan. Tidak ada baris cetak. Event SDN sintetis memakai id `30cd5838-4d10-4f00-93ef-a2c61550e658`. Jika baris event itu sudah ada, nama yang tersimpan tidak ditimpa; pos, kelas, kelompok, dan siswa yang belum ada ditambahkan. Menjalankan ulang berkas yang sama melewati baris yang sudah ada. Bukan data anak sungguhan, dan bukan pengganti daftar siswa acara.
+
+Buat ulang kedua berkas setelah mengubah kohort:
 
 ```bash
 npm run generate:seed
 ```
+
+## Admin pertama
+
+Event yang sudah ada di hosting: `30cd5838-4d10-4f00-93ef-a2c61550e658`.
+
+Buat user di Authentication (pendaftaran publik tetap mati), ganti email di `supabase/bootstrap/first_admin.sql`, lalu jalankan berkas itu di SQL editor. Skrip menyisipkan `public.staff_profiles` (`user_id` dari `auth.users`, `full_name` 2–120 karakter) dan `public.event_memberships` (`role = 'admin'`, `station_id` null, `status = 'active'`). Peran admin tidak boleh punya `station_id`. Keanggotaan unik per `(event_id, user_id)`.
 
 ## Uji
 
@@ -59,13 +70,21 @@ npm run build      # typecheck + situs statis di dist/
 
 ## Deploy
 
-Targetnya situs statis Render: build `npm ci && npm run build`, terbitkan `dist`, rewrite SPA ke `index.html`. Contoh ada di `render.yaml`. Berkas itu **belum** diterapkan. Jangan mengaitkannya ke layanan Docadox atau Buddy. Isi `VITE_SUPABASE_PUBLISHABLE_KEY` di dashboard, bukan di repo.
+Targetnya situs statis Render: build `npm ci && npm run build`, terbitkan `dist`. Router tetap `BrowserRouter`. Rewrite di `render.yaml` sudah benar (`/*` → `/index.html`, tipe rewrite), tetapi API Render tidak memasangnya, jadi deep link 404 sampai aturan yang sama diisi manual di dashboard. Langkahnya ada di `docs/DEPLOY.md`. Jangan mengaitkan blueprint ke layanan Docadox atau Buddy. Isi `VITE_SUPABASE_PUBLISHABLE_KEY` di dashboard, bukan di repo.
 
 PDF dibuat di peramban petugas cetak. Tidak ada server aplikasi.
 
+## Dependensi dan npm audit
+
+`npm ci` pada Render melaporkan 6 temuan (1 moderate, 3 high, 2 critical) pada lockfile sebelumnya. Setelah penyesuaian versi:
+
+- `react-router-dom` 7.10.1 → 7.18.7. Ini masuk bundel produksi (`BrowserRouter`, `Link`, `useNavigate`). Beberapa temuan aslinya hanya berlaku untuk SSR/RSC; bump tetap dilakukan karena paketnya ikut terkirim.
+- `vite` 6.4.1 → 6.4.6. DevDependency. Kerentanan ada di dev server dan `launch-editor`, bukan di `dist/`.
+- `vitest` 3.2.4 → 4.1.12, yang membawa `@vitest/mocker` dan `tinypool`. Dev-only (uji). Tidak masuk bundel situs.
+
 ## Yang belum selesai atau belum diverifikasi
 
-- Migrasi belum dijalankan di Supabase `oebrrokxmtlbkzrggrlc`. Security advisor belum dibaca.
+- Empat migrasi di repo ini sudah ada di Supabase `oebrrokxmtlbkzrggrlc` (yang keempat sempat dipasang langsung, lalu disalin ke repo). Security advisor belum dibaca di sini. Seed hosting belum dijalankan dari pekerjaan ini.
 - Situs Render belum dibuat. URL staging tidak ada.
 - Login Auth sungguhan, pemindaian QR di HP Android/iOS, dan jaringan lokasi belum diuji. Kode kamera ada, tetapi uji otomatis hanya memakai ketikan dan berkas.
 - Cetak fisik dua printer, waktu amplop 150 laporan, latihan putus jaringan di lokasi, backup/restore, dan deployment lokal RSAL belum dilakukan. Angka waktu di uji PDF adalah waktu membuat berkas di peramban, bukan waktu printer.

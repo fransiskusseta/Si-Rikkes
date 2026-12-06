@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import {
   EVENT1,
   EVENT2,
@@ -46,27 +46,43 @@ const EXAMINER: Record<StationCode, string> = {
   mata: USERS.mata.id,
 };
 
-function examSql(eventId: string, participantId: string, participantNo: string, code: StationCode, exam: ExamSeed): string[] {
+function examSql(
+  eventId: string,
+  participantId: string,
+  participantNo: string,
+  code: StationCode,
+  exam: ExamSeed,
+  hosted = false,
+): string[] {
   const id = examId(participantNo, code);
   const station = stationId(eventId, code);
+  const examinerSql = hosted || exam.status === "belum_diperiksa" ? "null" : q(EXAMINER[code]);
+  const verifiedBySql = hosted || !exam.verified ? "null" : q(USERS.verifikator.id);
+  const verifiedAtSql = hosted || !exam.verified ? "null" : "'2026-12-14 03:20:00+00'";
   const lines: string[] = [];
-  lines.push(
-    `insert into public.examinations (id, event_id, participant_id, station_id, status, outcome, not_done_reason, recommendation, normal_explicit, examiner_user_id, verified_by, verified_at, version) values (${q(id)}, ${q(eventId)}, ${q(participantId)}, ${q(station)}, ${q(exam.status)}, ${q(exam.outcome)}, ${q(exam.notDoneReason)}, ${q(exam.recommendation)}, ${bool(exam.normalExplicit)}, ${exam.status === "belum_diperiksa" ? "null" : q(EXAMINER[code])}, ${exam.verified ? q(USERS.verifikator.id) : "null"}, ${exam.verified ? "'2026-12-14 03:20:00+00'" : "null"}, 1);`,
-  );
+  if (hosted) {
+    lines.push(
+      `insert into public.examinations (id, event_id, participant_id, station_id, status, outcome, not_done_reason, recommendation, normal_explicit, examiner_user_id, verified_by, verified_at, version) select ${q(id)}, ${q(eventId)}, ${q(participantId)}, s.id, ${q(exam.status)}, ${q(exam.outcome)}, ${q(exam.notDoneReason)}, ${q(exam.recommendation)}, ${bool(exam.normalExplicit)}, null, null, null, 1 from public.event_stations s where s.event_id = ${q(eventId)} and s.code = ${q(code)} on conflict (participant_id, station_id) do nothing;`,
+    );
+  } else {
+    lines.push(
+      `insert into public.examinations (id, event_id, participant_id, station_id, status, outcome, not_done_reason, recommendation, normal_explicit, examiner_user_id, verified_by, verified_at, version) values (${q(id)}, ${q(eventId)}, ${q(participantId)}, ${q(station)}, ${q(exam.status)}, ${q(exam.outcome)}, ${q(exam.notDoneReason)}, ${q(exam.recommendation)}, ${bool(exam.normalExplicit)}, ${examinerSql}, ${verifiedBySql}, ${verifiedAtSql}, 1);`,
+    );
+  }
   if (exam.general) {
     const g = exam.general;
     lines.push(
-      `insert into public.general_results (examination_id, weight_kg, height_cm, complaint, physical_findings, other_findings) values (${q(id)}, ${num(g.weightKg)}, ${num(g.heightCm)}, ${q(g.complaint)}, ${q(g.physical)}, ${q(g.other)});`,
+      `insert into public.general_results (examination_id, weight_kg, height_cm, complaint, physical_findings, other_findings) values (${q(id)}, ${num(g.weightKg)}, ${num(g.heightCm)}, ${q(g.complaint)}, ${q(g.physical)}, ${q(g.other)})${hosted ? " on conflict (examination_id) do nothing" : ""};`,
     );
   }
   if (exam.dental) {
     for (const tooth of exam.dental.teeth) {
       lines.push(
-        `insert into public.dental_tooth_status (id, examination_id, fdi, presence) values (${q(stableId(`tooth:${participantNo}:${tooth.fdi}`))}, ${q(id)}, ${tooth.fdi}, ${q(tooth.presence)});`,
+        `insert into public.dental_tooth_status (id, examination_id, fdi, presence) values (${q(stableId(`tooth:${participantNo}:${tooth.fdi}`))}, ${q(id)}, ${tooth.fdi}, ${q(tooth.presence)})${hosted ? " on conflict (examination_id, fdi) do nothing" : ""};`,
       );
     }
     exam.dental.findings.forEach((finding, index) => {
-      lines.push(findingSql(participantNo, id, index, finding));
+      lines.push(findingSql(participantNo, id, index, finding, hosted));
     });
     lines.push(
       `insert into public.dental_exam_meta (examination_id, explicit_normal_recorded, protocol_complete) values (${q(id)}, ${bool(exam.dental.explicitNormal)}, ${bool(exam.dental.protocolComplete)}) on conflict (examination_id) do update set explicit_normal_recorded = excluded.explicit_normal_recorded, protocol_complete = excluded.protocol_complete;`,
@@ -75,40 +91,43 @@ function examSql(eventId: string, participantId: string, participantNo: string, 
   if (exam.ent) {
     const ent = exam.ent;
     lines.push(
-      `insert into public.ent_results (examination_id, hearing_performed, hearing_method, hearing_right, hearing_left, hearing_impression, notes) values (${q(id)}, ${bool(ent.hearingPerformed)}, ${q(ent.hearingMethod)}, ${q(ent.hearingRight)}, ${q(ent.hearingLeft)}, ${q(ent.hearingImpression)}, ${q(ent.notes)});`,
+      `insert into public.ent_results (examination_id, hearing_performed, hearing_method, hearing_right, hearing_left, hearing_impression, notes) values (${q(id)}, ${bool(ent.hearingPerformed)}, ${q(ent.hearingMethod)}, ${q(ent.hearingRight)}, ${q(ent.hearingLeft)}, ${q(ent.hearingImpression)}, ${q(ent.notes)})${hosted ? " on conflict (examination_id) do nothing" : ""};`,
     );
     ent.findings.forEach((finding, index) => {
       lines.push(
-        `insert into public.ent_findings (id, examination_id, code, side, detail) values (${q(stableId(`ent:${participantNo}:${index}:${finding.code}`))}, ${q(id)}, ${q(finding.code)}, ${q(finding.side)}, ${q(finding.detail)});`,
+        `insert into public.ent_findings (id, examination_id, code, side, detail) values (${q(stableId(`ent:${participantNo}:${index}:${finding.code}`))}, ${q(id)}, ${q(finding.code)}, ${q(finding.side)}, ${q(finding.detail)})${hosted ? " on conflict (examination_id, code, side) do nothing" : ""};`,
       );
     });
   }
   if (exam.eye) {
     const eye = exam.eye;
     lines.push(
-      `insert into public.eye_results (examination_id, method, distance_m, correction, visus_od, visus_os, refraction_performed, refraction_od, refraction_os, notes) values (${q(id)}, ${q(eye.method)}, ${num(eye.distanceM)}, ${q(eye.correction)}, ${q(eye.visusOd)}, ${q(eye.visusOs)}, ${bool(eye.refractionPerformed)}, ${q(eye.refractionOd)}, ${q(eye.refractionOs)}, ${q(eye.notes)});`,
+      `insert into public.eye_results (examination_id, method, distance_m, correction, visus_od, visus_os, refraction_performed, refraction_od, refraction_os, notes) values (${q(id)}, ${q(eye.method)}, ${num(eye.distanceM)}, ${q(eye.correction)}, ${q(eye.visusOd)}, ${q(eye.visusOs)}, ${bool(eye.refractionPerformed)}, ${q(eye.refractionOd)}, ${q(eye.refractionOs)}, ${q(eye.notes)})${hosted ? " on conflict (examination_id) do nothing" : ""};`,
     );
     eye.findings.forEach((finding, index) => {
       lines.push(
-        `insert into public.eye_findings (id, examination_id, code, side, detail) values (${q(stableId(`eye:${participantNo}:${index}:${finding.code}`))}, ${q(id)}, ${q(finding.code)}, ${q(finding.side)}, ${q(finding.detail)});`,
+        `insert into public.eye_findings (id, examination_id, code, side, detail) values (${q(stableId(`eye:${participantNo}:${index}:${finding.code}`))}, ${q(id)}, ${q(finding.code)}, ${q(finding.side)}, ${q(finding.detail)})${hosted ? " on conflict (examination_id, code, side) do nothing" : ""};`,
       );
     });
   }
   return lines;
 }
 
-function findingSql(participantNo: string, examinationId: string, index: number, finding: FindingSeed): string {
-  return `insert into public.dental_findings (id, examination_id, finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion, detail) values (${q(stableId(`finding:${participantNo}:${index}:${finding.code}:${finding.fdi ?? ""}:${finding.sextant ?? ""}:${finding.site ?? ""}`))}, ${q(examinationId)}, ${q(finding.code)}, ${q(finding.location)}, ${finding.fdi ?? "null"}, ${q(finding.sextant)}, ${q(finding.site)}, ${bool(finding.fillingHasCaries)}, ${q(finding.hygiene)}, ${q(finding.malocclusion)}, ${q(finding.lesion)}, ${q(finding.detail)});`;
+function findingSql(participantNo: string, examinationId: string, index: number, finding: FindingSeed, hosted = false): string {
+  const conflict = hosted
+    ? " on conflict (examination_id, finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion) do nothing"
+    : "";
+  return `insert into public.dental_findings (id, examination_id, finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion, detail) values (${q(stableId(`finding:${participantNo}:${index}:${finding.code}:${finding.fdi ?? ""}:${finding.sextant ?? ""}:${finding.site ?? ""}`))}, ${q(examinationId)}, ${q(finding.code)}, ${q(finding.location)}, ${finding.fdi ?? "null"}, ${q(finding.sextant)}, ${q(finding.site)}, ${bool(finding.fillingHasCaries)}, ${q(finding.hygiene)}, ${q(finding.malocclusion)}, ${q(finding.lesion)}, ${q(finding.detail)})${conflict};`;
 }
 
-function eventShell(event: typeof EVENT1 | typeof EVENT2): string[] {
+function eventShell(event: typeof EVENT1 | typeof EVENT2, hosted = false): string[] {
   const lines: string[] = [];
   lines.push(
-    `insert into public.events (id, name, activity_kind, location, event_date, status, institution_name, school_name, notes, created_by) values (${q(event.id)}, ${q(event.name)}, ${q(event.activityKind)}, ${q(event.location)}, ${q(event.eventDate)}, ${q(event.status)}, ${q(event.institutionName)}, ${q(event.schoolName)}, ${q(event.notes)}, ${q(event.createdBy)});`,
+    `insert into public.events (id, name, activity_kind, location, event_date, status, institution_name, school_name, notes, created_by) values (${q(event.id)}, ${q(event.name)}, ${q(event.activityKind)}, ${q(event.location)}, ${q(event.eventDate)}, ${q(event.status)}, ${q(event.institutionName)}, ${q(event.schoolName)}, ${q(event.notes)}, ${hosted ? "null" : q(event.createdBy)})${hosted ? " on conflict (id) do nothing" : ""};`,
   );
   for (const station of STATIONS) {
     lines.push(
-      `insert into public.event_stations (id, event_id, code, name, sort_order, required) values (${q(stationId(event.id, station.code))}, ${q(event.id)}, ${q(station.code)}, ${q(station.name)}, ${station.sort}, true);`,
+      `insert into public.event_stations (id, event_id, code, name, sort_order, required) values (${q(stationId(event.id, station.code))}, ${q(event.id)}, ${q(station.code)}, ${q(station.name)}, ${station.sort}, true)${hosted ? " on conflict (event_id, code) do nothing" : ""};`,
     );
   }
   for (const group of [
@@ -118,14 +137,21 @@ function eventShell(event: typeof EVENT1 | typeof EVENT2): string[] {
     ["D", "Kelompok D", 4],
   ] as const) {
     lines.push(
-      `insert into public.event_groups (id, event_id, code, label, sort_order) values (${q(groupId(event.id, group[0]))}, ${q(event.id)}, ${q(group[0])}, ${q(group[1])}, ${group[2]});`,
+      `insert into public.event_groups (id, event_id, code, label, sort_order) values (${q(groupId(event.id, group[0]))}, ${q(event.id)}, ${q(group[0])}, ${q(group[1])}, ${group[2]})${hosted ? " on conflict (event_id, code) do nothing" : ""};`,
     );
   }
   return lines;
 }
 
-function participantSql(eventId: string, student: Pick<StudentSeed, "id" | "participantNo" | "fullName" | "className" | "groupCode" | "sex" | "birthDate" | "qrToken">): string {
-  return `insert into public.participants (id, event_id, participant_no, full_name, class_id, group_id, sex, birth_date, qr_token) values (${q(student.id)}, ${q(eventId)}, ${q(student.participantNo)}, ${q(student.fullName)}, ${q(classId(eventId, student.className))}, ${q(groupId(eventId, student.groupCode))}, ${q(student.sex)}, ${q(student.birthDate)}, ${q(student.qrToken)});`;
+function participantSql(
+  eventId: string,
+  student: Pick<StudentSeed, "id" | "participantNo" | "fullName" | "className" | "groupCode" | "sex" | "birthDate" | "qrToken">,
+  hosted = false,
+): string {
+  if (!hosted) {
+    return `insert into public.participants (id, event_id, participant_no, full_name, class_id, group_id, sex, birth_date, qr_token) values (${q(student.id)}, ${q(eventId)}, ${q(student.participantNo)}, ${q(student.fullName)}, ${q(classId(eventId, student.className))}, ${q(groupId(eventId, student.groupCode))}, ${q(student.sex)}, ${q(student.birthDate)}, ${q(student.qrToken)});`;
+  }
+  return `insert into public.participants (id, event_id, participant_no, full_name, class_id, group_id, sex, birth_date, qr_token) select ${q(student.id)}, ${q(eventId)}, ${q(student.participantNo)}, ${q(student.fullName)}, c.id, g.id, ${q(student.sex)}, ${q(student.birthDate)}::date, ${q(student.qrToken)} from public.event_classes c join public.event_groups g on g.event_id = c.event_id and g.code = ${q(student.groupCode)} where c.event_id = ${q(eventId)} and c.name = ${q(student.className)} on conflict (event_id, participant_no) do nothing;`;
 }
 
 export function renderSeedSql(): string {
@@ -198,7 +224,51 @@ export function renderSeedSql(): string {
   return `${lines.join("\n")}\n`;
 }
 
-const out = resolve("supabase/seed/synthetic.sql");
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, renderSeedSql());
-console.log(`wrote ${out}`);
+export function renderHostedSeedSql(): string {
+  const students = buildStudents();
+  const lines: string[] = [];
+  lines.push(`-- Hosted-safe synthetic seed for project oebrrokxmtlbkzrggrlc.`);
+  lines.push(`-- Does not write auth.users, public.staff_profiles, or public.event_memberships.`);
+  lines.push(`-- created_by, examiner_user_id, verified_by, and verified_at are null.`);
+  lines.push(`-- examinations_verify_chk allows verification only when verified_at and verified_by are both set,`);
+  lines.push(`-- so these rows stay clinically filled and unverified. Not for real children.`);
+  lines.push(`-- Event ${EVENT1.id} is the synthetic SDN event. If that row already exists, its name is left as-is.`);
+  lines.push(`-- Missing stations, classes, groups, and students are inserted. Clinical rows are skipped if already present.`);
+  lines.push(`-- Does not grant login access. After an Auth user exists, run supabase/bootstrap/first_admin.sql.`);
+  lines.push(`begin;`);
+  lines.push(...eventShell(EVENT1, true));
+  for (let n = 1; n <= 6; n += 1) {
+    lines.push(
+      `insert into public.event_classes (id, event_id, name, sort_order) values (${q(classId(EVENT1.id, String(n)))}, ${q(EVENT1.id)}, ${q(String(n))}, ${n}) on conflict (event_id, name) do nothing;`,
+    );
+  }
+  lines.push(...eventShell(EVENT2, true));
+  lines.push(
+    `insert into public.event_classes (id, event_id, name, sort_order) values (${q(classId(EVENT2.id, "1"))}, ${q(EVENT2.id)}, '1', 1) on conflict (event_id, name) do nothing;`,
+  );
+  for (const student of students) {
+    lines.push(participantSql(EVENT1.id, student, true));
+    (["umum", "gigi", "tht", "mata"] as const).forEach((code) => {
+      lines.push(...examSql(EVENT1.id, student.id, student.participantNo, code, student.exams[code], true));
+    });
+  }
+  lines.push(participantSql(EVENT2.id, EVENT2_PARTICIPANT, true));
+  lines.push(
+    ...examSql(EVENT2.id, EVENT2_PARTICIPANT.id, EVENT2_PARTICIPANT.participantNo, "umum", {
+      status: "belum_diperiksa",
+      outcome: "belum_dinilai",
+      normalExplicit: false,
+      recommendation: null,
+      notDoneReason: null,
+      verified: false,
+    }, true),
+  );
+  lines.push(`commit;`);
+  return `${lines.join("\n")}\n`;
+}
+
+const seedDir = resolve("supabase/seed");
+mkdirSync(seedDir, { recursive: true });
+writeFileSync(resolve(seedDir, "synthetic.sql"), renderSeedSql());
+writeFileSync(resolve(seedDir, "synthetic_hosted.sql"), renderHostedSeedSql());
+console.log("wrote supabase/seed/synthetic.sql and supabase/seed/synthetic_hosted.sql");
