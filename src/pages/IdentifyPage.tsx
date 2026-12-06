@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
+import { IdentityFollowUp } from "../components/IdentityFollowUp";
+import { errorText } from "../lib/api";
 import { supabase } from "../lib/supabase";
 
 interface Hit {
@@ -16,6 +18,7 @@ export function IdentifyPage() {
   const [hit, setHit] = useState<Hit | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
@@ -42,7 +45,6 @@ export function IdentifyPage() {
   }, []);
 
   const className = Array.isArray(hit?.event_classes) ? hit?.event_classes[0]?.name : hit?.event_classes?.name;
-  const station = membership.stationCode ?? "umum";
 
   return (
     <div className="card">
@@ -61,35 +63,45 @@ export function IdentifyPage() {
             setMessage("Masukkan nomor peserta atau token QR yang valid.");
             return;
           }
-          const request = supabase!.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId);
-          const { data, error } = hex
-            ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
-            : await request.eq("participant_no", value).maybeSingle();
-          if (error) setMessage(error.message);
-          else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
-          else {
-            setHit(data as Hit);
-            setMessage(null);
+          if (!supabase) {
+            setMessage("Supabase belum dikonfigurasi.");
+            return;
+          }
+          setSearching(true);
+          setMessage("Mencari…");
+          try {
+            const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId);
+            const { data, error } = hex
+              ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
+              : await request.eq("participant_no", value).maybeSingle();
+            if (error) setMessage(errorText(error));
+            else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
+            else {
+              setHit(data as Hit);
+              setMessage(null);
+            }
+          } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Pencarian gagal.");
+          } finally {
+            setSearching(false);
           }
         }}
       >
         <label>Nomor peserta atau token<input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Nomor peserta" /></label>
-        <button type="submit">Cari</button>
+        <button type="submit" disabled={searching}>{searching ? "Mencari…" : "Cari"}</button>
       </form>
-      {message && <p role="alert">{message}</p>}
+      {message && <p role={searching ? "status" : "alert"}>{message}</p>}
       {hit && (
         <div>
           <p><strong>{hit.full_name}</strong><br />Nomor {hit.participant_no} · Kelas {className}</p>
           <button type="button" onClick={() => setConfirmed(true)}>Identitas sesuai</button>
-          {confirmed && membership.role === "petugas" && (
-            <p><Link to={`/kegiatan/${eventId}/p/${hit.id}/${station}`} state={{ confirmed: true }}>Buka pos {station}</Link></p>
-          )}
-          {confirmed && membership.role === "verifikator" && (
-            <p>
-              {(["umum", "gigi", "tht", "mata"] as const).map((code) => (
-                <Link key={code} to={`/kegiatan/${eventId}/p/${hit.id}/${code}`} state={{ confirmed: true }}>{code} </Link>
-              ))}
-            </p>
+          {confirmed && (
+            <IdentityFollowUp
+              eventId={eventId}
+              participantId={hit.id}
+              role={membership.role}
+              stationCode={membership.stationCode}
+            />
           )}
         </div>
       )}

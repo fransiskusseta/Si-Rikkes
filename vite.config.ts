@@ -7,7 +7,7 @@ export default defineConfig({
   preview: { host: "0.0.0.0", port: 4173 },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     testTimeout: 180000,
     hookTimeout: 180000,
   },

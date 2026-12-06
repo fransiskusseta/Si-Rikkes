@@ -11,7 +11,9 @@ routes:
     destination: /index.html
 ```
 
-Penerapan lewat API Render tidak memasang rewrite itu, jadi deep link saat ini 404. Pasang aturan yang sama di dashboard. Jangan mengganti router menjadi hash.
+Repo ini tidak punya `_redirects`, `404.html`, `static.json`, atau `base` Vite selain `/`. Header di `render.yaml` tidak mengganti rewrite. Tidak ada berkas yang sengaja menimpa aturan dashboard.
+
+`npm run build` juga menyalin `index.html` ke `dist/masuk/index.html`, `dist/masuk.html`, `dist/kegiatan/index.html`, dan `dist/kegiatan.html`. Render bisa menyajikan path itu dari berkas meski rewrite diabaikan. Path bersarang seperti `/kegiatan/<id>/cari` tetap butuh rewrite. Router punya `/masuk` (sama dengan halaman masuk) dan halaman "tidak ditemukan" untuk alamat lain, setelah `index.html` benar-benar terkirim.
 
 ## Rewrite manual
 

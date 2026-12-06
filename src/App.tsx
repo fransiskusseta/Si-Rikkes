@@ -23,6 +23,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<LoginPage />} />
+      <Route path="/masuk" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/kegiatan" element={<EventsPage />} />
         <Route path="/kegiatan/:eventId" element={<EventShell />}>
@@ -35,9 +36,21 @@ export function App() {
           <Route path="cetak" element={<PrintPage />} />
           <Route path="rekap" element={<AggregatePage />} />
           <Route path="petugas" element={<StaffPage />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Route>
+      <Route path="*" element={<NotFound />} />
     </Routes>
+  );
+}
+
+function NotFound() {
+  return (
+    <main className="card">
+      <h1>Halaman tidak ditemukan</h1>
+      <p>Alamat ini tidak ada di SI-RIKKES.</p>
+      <p><Link to="/">Ke halaman masuk</Link> · <Link to="/kegiatan">Ke daftar kegiatan</Link></p>
+    </main>
   );
 }
 

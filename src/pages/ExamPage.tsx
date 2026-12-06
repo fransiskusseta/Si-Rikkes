@@ -40,6 +40,7 @@ export function ExamPage() {
   const [accepted, setAccepted] = useState(routeConfirmed);
   const [student, setStudent] = useState<{ full_name: string; participant_no: string; className: string } | null>(null);
   const [exam, setExam] = useState<ExamBundle | null>(null);
+  const [examLoaded, setExamLoaded] = useState(false);
   const [save, setSave] = useState<SaveState>("idle");
   const [detail, setDetail] = useState<string | undefined>();
   const currentStudent = useRef(participantId);
@@ -79,8 +80,9 @@ export function ExamPage() {
         eye_findings(id, code, side, detail)`)
       .eq("participant_id", participantId);
     if (error) {
-      setDetail(error.message);
+      setDetail(errorText(error));
       setSave("error");
+      setExamLoaded(true);
       return;
     }
     const rows = (data ?? []) as Record<string, unknown>[];
@@ -90,6 +92,7 @@ export function ExamPage() {
     });
     if (!row) {
       setExam(null);
+      setExamLoaded(true);
       return;
     }
     const findings = ((row.dental_findings as Record<string, unknown>[]) ?? []).map((finding) => ({
@@ -123,6 +126,7 @@ export function ExamPage() {
       eye: first(row.eye_results as ExamBundle["eye"]),
       eyeFindings: (row.eye_findings as ExamBundle["eyeFindings"]) ?? [],
     });
+    setExamLoaded(true);
   }
 
   useEffect(() => {
@@ -143,7 +147,9 @@ export function ExamPage() {
   }, [participantId]);
 
   useEffect(() => {
-    if (accepted) void load();
+    if (!accepted) return;
+    setExamLoaded(false);
+    void load();
   }, [participantId, station, accepted]);
 
   function commit(studentAtStart: string, pending: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) {
@@ -184,7 +190,11 @@ export function ExamPage() {
   if (membership.role === "petugas" && membership.stationCode !== station) {
     return <p>Pos ini bukan pos Anda.</p>;
   }
-  if (!exam) return <p>{save === "error" ? detail : "Memuat pemeriksaan…"}</p>;
+  if (!exam) {
+    if (save === "error") return <p role="alert">{detail}</p>;
+    if (!examLoaded) return <p role="status">Memuat pemeriksaan…</p>;
+    return <p role="alert">Belum ada pemeriksaan pada pos ini. Baris dibuat saat akun petugas pos mulai mengisi.</p>;
+  }
 
   const readOnly = !writable;
   const measure = validateAnthropometry(exam.general?.weight_kg ?? null, exam.general?.height_cm ?? null);

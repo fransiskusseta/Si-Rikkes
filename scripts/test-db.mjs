@@ -800,8 +800,44 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     assert(row.rowCount === 1, "bootstrap did not insert one admin");
     assert(row.rows[0].role === "admin" && row.rows[0].station_id == null && row.rows[0].status === "active", JSON.stringify(row.rows[0]));
     assert(row.rows[0].full_name === "Admin SI-RIKKES", row.rows[0].full_name);
+    const staff = [
+      ["seta.fransiskus+umum@gmail.com", "11111111-1111-4111-8111-111111111101"],
+      ["seta.fransiskus+gigi@gmail.com", "11111111-1111-4111-8111-111111111102"],
+      ["seta.fransiskus+tht@gmail.com", "11111111-1111-4111-8111-111111111103"],
+      ["seta.fransiskus+mata@gmail.com", "11111111-1111-4111-8111-111111111104"],
+      ["seta.fransiskus+verif@gmail.com", "11111111-1111-4111-8111-111111111105"],
+      ["seta.fransiskus+registrasi@gmail.com", "11111111-1111-4111-8111-111111111106"],
+    ];
+    for (const [email, id] of staff) {
+      await after.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+    }
   } finally {
     await after.end();
+  }
+  psqlFileOn(hostedDb, "supabase/bootstrap/test_staff.sql");
+  psqlFileOn(hostedDb, "supabase/bootstrap/test_staff.sql");
+  const staffClient = new Client({ host: "/var/run/postgresql", database: hostedDb });
+  await staffClient.connect();
+  try {
+    const assigned = await staffClient.query(
+      `select u.email, m.role, s.code as station
+       from public.event_memberships m
+       join auth.users u on u.id = m.user_id
+       left join public.event_stations s on s.id = m.station_id
+       where m.event_id = '30cd5838-4d10-4f00-93ef-a2c61550e658'
+         and u.email like 'seta.fransiskus+%@gmail.com'
+       order by u.email`,
+    );
+    const byEmail = Object.fromEntries(assigned.rows.map((row) => [row.email, row]));
+    assert(assigned.rowCount === 6, JSON.stringify(assigned.rows));
+    assert(byEmail["seta.fransiskus+umum@gmail.com"].role === "petugas" && byEmail["seta.fransiskus+umum@gmail.com"].station === "umum");
+    assert(byEmail["seta.fransiskus+gigi@gmail.com"].role === "petugas" && byEmail["seta.fransiskus+gigi@gmail.com"].station === "gigi");
+    assert(byEmail["seta.fransiskus+tht@gmail.com"].role === "petugas" && byEmail["seta.fransiskus+tht@gmail.com"].station === "tht");
+    assert(byEmail["seta.fransiskus+mata@gmail.com"].role === "petugas" && byEmail["seta.fransiskus+mata@gmail.com"].station === "mata");
+    assert(byEmail["seta.fransiskus+verif@gmail.com"].role === "verifikator" && byEmail["seta.fransiskus+verif@gmail.com"].station == null);
+    assert(byEmail["seta.fransiskus+registrasi@gmail.com"].role === "registrasi" && byEmail["seta.fransiskus+registrasi@gmail.com"].station == null);
+  } finally {
+    await staffClient.end();
   }
 });
 
