@@ -22,6 +22,16 @@ export type Presence =
   | "persistensi"
   | "gangguan_erupsi";
 
+export const PRESENCE_LABEL: Record<Presence, string> = {
+  ada: "Ada",
+  belum_erupsi: "Belum erupsi",
+  hilang_karies: "Hilang karena karies",
+  hilang_fisiologis: "Tanggal fisiologis",
+  hilang_lain: "Hilang, sebab lain",
+  persistensi: "Persistensi",
+  gangguan_erupsi: "Gangguan erupsi",
+};
+
 export type FindingCode =
   | "karies"
   | "karies_berulang"

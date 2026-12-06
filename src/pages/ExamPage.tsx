@@ -9,6 +9,7 @@ import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib
 import type { Hygiene } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
 import { chartRows } from "../lib/clinical/fdi";
+import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
 import {
   deriveSimple,
   deriveTht,
@@ -210,7 +211,7 @@ export function ExamPage() {
         <p>Pos {station}. Status: <strong>{examStatusLabel(exam.status, exam.outcome)}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
         <SaveNotice state={save} detail={detail} />
       </div>
-      {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(steps) => void persistChain(steps)} />}
+      {station === "umum" && <GeneralForm key={`${exam.id}-${exam.version}`} exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(steps) => void persistChain(steps)} />}
       {station === "gigi" && (
         <Odontogram
           teeth={exam.teeth}
@@ -288,13 +289,14 @@ export function ExamPage() {
       )}
       {station === "gigi" && (
         <GigiStatus
+          key={`${exam.id}-${exam.version}`}
           exam={exam}
           readOnly={readOnly}
           onSave={(steps) => void persistChain(steps)}
         />
       )}
-      {station === "tht" && <EntForm exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
-      {station === "mata" && <EyeForm exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
+      {station === "tht" && <EntForm key={`${exam.id}-${exam.version}`} exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
+      {station === "mata" && <EyeForm key={`${exam.id}-${exam.version}`} exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
       <Workflow exam={exam} readOnly={readOnly} canVerify={membership.role === "verifikator" || membership.role === "admin"} onSave={(payload) => commit(participantId, payload)} />
     </div>
   );
@@ -311,10 +313,11 @@ function GeneralForm(props: {
 }) {
   const [weight, setWeight] = useState(props.exam.general?.weight_kg?.toString() ?? "");
   const [height, setHeight] = useState(props.exam.general?.height_cm?.toString() ?? "");
+  const savedSections = props.exam.general?.section_choices ?? {};
   const [complaint, setComplaint] = useState(props.exam.general?.complaint ?? "");
-  const [keluhanChoice, setKeluhanChoice] = useState<Choice>(props.exam.general?.complaint ? (props.exam.general.complaint === "Tidak ada keluhan" ? "normal" : "abnormal") : "unset");
+  const [keluhanChoice, setKeluhanChoice] = useState<Choice>(restoredSection(savedSections.keluhan, textChoice(props.exam.general?.complaint, "Tidak ada keluhan")));
   const [physical, setPhysical] = useState(props.exam.general?.physical_findings ?? "");
-  const [fisikChoice, setFisikChoice] = useState<Choice>(props.exam.general?.physical_findings ? (props.exam.general.physical_findings === "Tidak ada kelainan" ? "normal" : "abnormal") : "unset");
+  const [fisikChoice, setFisikChoice] = useState<Choice>(restoredSection(savedSections.fisik, textChoice(props.exam.general?.physical_findings, "Tidak ada kelainan")));
   const [umumGaps, setUmumGaps] = useState<string[]>([]);
   const [other, setOther] = useState(props.exam.general?.other_findings ?? "");
   const check = validateAnthropometry(weight === "" ? null : Number(weight), height === "" ? null : Number(height));
@@ -584,7 +587,7 @@ function EyeForm(props: {
   const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
   const [findings, setFindings] = useState(props.exam.eyeFindings.map((finding) => `${finding.code}|${finding.side}`));
   const savedMata = props.exam.eye?.section_choices?.mata;
-  const [mataChoice, setMataChoice] = useState<Choice>(savedMata === "normal" || savedMata === "abnormal" ? savedMata : props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset");
+  const [mataChoice, setMataChoice] = useState<Choice>(restoredSection(savedMata, props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset"));
   const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
   const osOk = os === "" || isValidVisus(os);
@@ -675,7 +678,7 @@ function GigiStatus(props: {
 }) {
   const blocking = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik");
   const savedGigi = props.exam.meta?.section_choices?.gigi;
-  const [choice, setChoice] = useState<Choice>(savedGigi === "normal" || savedGigi === "abnormal" ? savedGigi : blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset");
+  const [choice, setChoice] = useState<Choice>(restoredSection(savedGigi, blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset"));
   const [gaps, setGaps] = useState<string[]>([]);
   const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
   const summary = blocking.map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");

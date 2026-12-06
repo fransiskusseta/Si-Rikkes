@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { chartRows, patientSide, sextantLabel, toothLayLabel, type Dentition } from "../lib/clinical/fdi";
-import type { DentalFinding, Hygiene, Presence } from "../lib/clinical/odontogram";
+import { chartRows, patientSide, sextantLabel, toothLayLabel, toothOnChart, type Dentition } from "../lib/clinical/fdi";
+import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
 const TOOTH_CODES: { code: DentalFinding["code"]; label: string }[] = [
@@ -16,15 +16,7 @@ const TOOTH_CODES: { code: DentalFinding["code"]; label: string }[] = [
   { code: "abses", label: "Abses" },
 ];
 
-const PRESENCE: { value: Presence; label: string }[] = [
-  { value: "ada", label: "Ada" },
-  { value: "belum_erupsi", label: "Belum erupsi" },
-  { value: "hilang_karies", label: "Hilang karena karies" },
-  { value: "hilang_fisiologis", label: "Tanggal fisiologis" },
-  { value: "hilang_lain", label: "Hilang, sebab lain" },
-  { value: "persistensi", label: "Persistensi" },
-  { value: "gangguan_erupsi", label: "Gangguan erupsi" },
-];
+const PRESENCE = (Object.keys(PRESENCE_LABEL) as Presence[]).map((value) => ({ value, label: PRESENCE_LABEL[value] }));
 
 export function Odontogram(props: {
   teeth: { fdi: number; presence: string }[];
@@ -41,6 +33,10 @@ export function Odontogram(props: {
   onExplicit: (fdis: number[]) => void;
 }) {
   const [dentition, setDentition] = useState<Dentition>("permanen");
+  function chooseDentition(next: Dentition) {
+    setDentition(next);
+    setSelected((current) => (current != null && toothOnChart(current, next) ? current : null));
+  }
   const [mode, setMode] = useState<"gigi" | "temuan">("gigi");
   const [selected, setSelected] = useState<number | null>(null);
   const [brush, setBrush] = useState<DentalFinding["code"]>("karies");
@@ -69,8 +65,8 @@ export function Odontogram(props: {
   return (
     <div className="card">
       <div className="row">
-        <button type="button" className={dentition === "permanen" ? "" : "secondary"} onClick={() => setDentition("permanen")}>Gigi tetap</button>
-        <button type="button" className={dentition === "sulung" ? "" : "secondary"} onClick={() => setDentition("sulung")}>Gigi susu</button>
+        <button type="button" className={dentition === "permanen" ? "" : "secondary"} onClick={() => chooseDentition("permanen")}>Gigi tetap</button>
+        <button type="button" className={dentition === "sulung" ? "" : "secondary"} onClick={() => chooseDentition("sulung")}>Gigi susu</button>
         <button type="button" className="secondary" onClick={() => setMode(mode === "gigi" ? "temuan" : "gigi")}>
           {mode === "gigi" ? "Mode: pilih gigi dulu" : "Mode: pilih temuan dulu"}
         </button>

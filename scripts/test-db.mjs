@@ -33,6 +33,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206180000_one_round_trip.sql");
   psqlFile("supabase/migrations/20261206190000_rpc_matches_rls.sql");
   psqlFile("supabase/migrations/20261206200000_list_event_staff.sql");
+  psqlFile("supabase/migrations/20261206210000_umum_section_choices.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -172,6 +173,37 @@ await check("a station clerk cannot create an event or list staff emails", async
   const accounts = listed.rows[0].rows;
   assert(accounts.some((row) => row.role === "petugas" && row.email && row.email.includes("@")), JSON.stringify(accounts[0]));
   assert(accounts.every((row) => row.status === "active"), "revoked staff must stay off the account list");
+});
+
+await check("umum payload returns saved section choices", async () => {
+  const payload = await withClient(async (client) => {
+    await client.query("begin");
+    try {
+      const exam = (await client.query(
+        `select e.id from public.examinations e
+         join public.participants p on p.id = e.participant_id
+         join public.event_stations s on s.id = e.station_id
+         where p.participant_no = 'K3-07' and s.code = 'umum' and p.event_id = $1`,
+        [ids.event],
+      )).rows[0];
+      await client.query(
+        `insert into public.general_results (examination_id, complaint, physical_findings, section_choices)
+         values ($1, 'Sakit kepala', 'Tidak ada kelainan', '{"keluhan":"abnormal","fisik":"normal"}'::jsonb)
+         on conflict (examination_id) do update set
+           complaint = excluded.complaint,
+           physical_findings = excluded.physical_findings,
+           section_choices = excluded.section_choices`,
+        [exam.id],
+      );
+      const row = await client.query("select private.station_exam_payload($1) as payload", [exam.id]);
+      return row.rows[0].payload;
+    } finally {
+      await client.query("rollback");
+    }
+  });
+  assert(payload.general.section_choices.keluhan === "abnormal", JSON.stringify(payload.general));
+  assert(payload.general.section_choices.fisik === "normal", JSON.stringify(payload.general.section_choices));
+  assert(payload.general.complaint === "Sakit kepala", payload.general.complaint);
 });
 
 await check("anon cannot call the dashboard", async () => {
@@ -1060,6 +1092,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206180000_one_round_trip.sql",
     "supabase/migrations/20261206190000_rpc_matches_rls.sql",
     "supabase/migrations/20261206200000_list_event_staff.sql",
+    "supabase/migrations/20261206210000_umum_section_choices.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

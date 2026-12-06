@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { chartRows, isValidFdi, patientSide, toothLayLabel } from "../../src/lib/clinical/fdi";
+import { chartRows, isValidFdi, patientSide, toothLayLabel, toothOnChart } from "../../src/lib/clinical/fdi";
+import { PRESENCE_LABEL } from "../../src/lib/clinical/odontogram";
+import { restoredSection, textChoice } from "../../src/lib/clinical/sectionChoice";
 import {
   addFinding,
   addFindingOnTeeth,
@@ -28,6 +30,12 @@ describe("FDI chart", () => {
     expect(primary.upper[0]).toEqual([55, 54, 53, 52, 51]);
     expect(primary.lower[0][0]).toBe(85);
     expect(patientSide(16)).toBe("kanan");
+    expect(toothOnChart(16, "permanen")).toBe(true);
+    expect(toothOnChart(16, "sulung")).toBe(false);
+    expect(toothLayLabel(16)).toContain("gigi tetap");
+    expect(PRESENCE_LABEL.hilang_karies).toBe("Hilang karena karies");
+    expect(PRESENCE_LABEL.belum_erupsi).toBe("Belum erupsi");
+    expect(Object.values(PRESENCE_LABEL).join(" ")).not.toMatch(/belum_erupsi|hilang_karies/);
     expect(patientSide(26)).toBe("kiri");
     expect(patientSide(46)).toBe("kanan");
     expect(patientSide(36)).toBe("kiri");
@@ -39,6 +47,15 @@ describe("FDI chart", () => {
     expect(isValidFdi(19)).toBe(false);
     expect(isValidFdi(56)).toBe(false);
     expect(isValidFdi(85)).toBe(true);
+  });
+
+  it("restores Umum section buttons from saved choices or filled text", () => {
+    expect(restoredSection("abnormal", "unset")).toBe("abnormal");
+    expect(restoredSection("normal", "unset")).toBe("normal");
+    expect(restoredSection(undefined, textChoice("Sakit kepala", "Tidak ada keluhan"))).toBe("abnormal");
+    expect(restoredSection(undefined, textChoice("Tidak ada kelainan", "Tidak ada kelainan"))).toBe("normal");
+    expect(restoredSection(undefined, textChoice("", "Tidak ada keluhan"))).toBe("unset");
+    expect(restoredSection("normal", textChoice("masih ada teks", "Tidak ada keluhan"))).toBe("normal");
   });
 });
 

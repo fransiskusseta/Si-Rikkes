@@ -82,6 +82,11 @@ export function chartRows(dentition: Dentition): { upper: number[][]; lower: num
   };
 }
 
+export function toothOnChart(fdi: number, dentition: Dentition): boolean {
+  const rows = chartRows(dentition);
+  return [...rows.upper, ...rows.lower].some((row) => row.includes(fdi));
+}
+
 export const SEXTANTS = [
   { code: "S1", label: "S1 rahang atas kanan" },
   { code: "S2", label: "S2 rahang atas depan" },

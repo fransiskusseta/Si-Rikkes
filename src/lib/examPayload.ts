@@ -20,6 +20,7 @@ export interface ExamPayload {
     complaint: string | null;
     physical_findings: string | null;
     other_findings: string | null;
+    section_choices: Record<string, string> | null;
   } | null;
   teeth: { fdi: number; presence: string }[];
   findings: DentalFinding[];
@@ -87,6 +88,7 @@ export function examFromPayload(raw: Record<string, unknown>): ExamPayload {
       complaint: general.complaint as string | null,
       physical_findings: general.physical_findings as string | null,
       other_findings: general.other_findings as string | null,
+      section_choices: (general.section_choices as Record<string, string> | null) ?? null,
     } : null,
     teeth: asList(raw.teeth).map((tooth) => ({ fdi: Number(tooth.fdi), presence: String(tooth.presence) })),
     findings: asList(raw.dental_findings).map((finding) => ({
