@@ -1,20 +1,40 @@
 import { useState } from "react";
-import { chartRows, patientSide, sextantLabel, toothLayLabel, toothOnChart, type Dentition } from "../lib/clinical/fdi";
+import { archTileRows, chartRows, sextantLabel, toothLayLabel, toothOnChart, type Dentition } from "../lib/clinical/fdi";
 import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
-const TOOTH_CODES: { code: DentalFinding["code"]; label: string }[] = [
+const CHECKLIST: { code: DentalFinding["code"]; label: string; fillingHasCaries?: boolean }[] = [
   { code: "karies", label: "Karies" },
   { code: "karies_berulang", label: "Karies berulang" },
+  { code: "tambalan", label: "Tambalan", fillingHasCaries: false },
+  { code: "tambalan", label: "Tambalan dengan karies", fillingHasCaries: true },
   { code: "sisa_akar", label: "Sisa akar" },
   { code: "fraktur", label: "Fraktur" },
-  { code: "goyang_patologis", label: "Goyang" },
-  { code: "resesi_gingiva", label: "Resesi" },
+  { code: "goyang_patologis", label: "Gigi goyang" },
+  { code: "resesi_gingiva", label: "Resesi gingiva" },
   { code: "kalkulus", label: "Karang gigi" },
   { code: "plak", label: "Plak" },
   { code: "gingivitis", label: "Radang gusi" },
   { code: "abses", label: "Abses" },
 ];
+
+export function toothFindingCount(findings: { fdi?: number | null }[], fdi: number): number {
+  return findings.filter((finding) => finding.fdi === fdi).length;
+}
+
+export function selectionAfterDentitionChange(selected: number | null, next: Dentition): number | null {
+  if (selected == null || !toothOnChart(selected, next)) return null;
+  return selected;
+}
+
+export function checklistMatch<T extends { id: string; code: string; fdi?: number | null; fillingHasCaries?: boolean | null }>(
+  findings: T[],
+  fdi: number,
+  code: string,
+  fillingHasCaries?: boolean,
+): T | undefined {
+  return findings.find((finding) => finding.fdi === fdi && finding.code === code && (fillingHasCaries == null || finding.fillingHasCaries === fillingHasCaries));
+}
 
 const PRESENCE = (Object.keys(PRESENCE_LABEL) as Presence[]).map((value) => ({ value, label: PRESENCE_LABEL[value] }));
 
@@ -33,33 +53,22 @@ export function Odontogram(props: {
   onExplicit: (fdis: number[]) => void;
 }) {
   const [dentition, setDentition] = useState<Dentition>("permanen");
+  const [showEights, setShowEights] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const arches = archTileRows(dentition, showEights);
+  const hygiene = props.findings.find((finding) => finding.code === "kebersihan_mulut")?.hygiene ?? null;
+  const selectedCount = selected == null ? 0 : toothFindingCount(props.findings, selected);
+
   function chooseDentition(next: Dentition) {
     setDentition(next);
-    setSelected((current) => (current != null && toothOnChart(current, next) ? current : null));
-  }
-  const [mode, setMode] = useState<"gigi" | "temuan">("gigi");
-  const [selected, setSelected] = useState<number | null>(null);
-  const [brush, setBrush] = useState<DentalFinding["code"]>("karies");
-  const rows = chartRows(dentition);
-  const hygiene = props.findings.find((finding) => finding.code === "kebersihan_mulut")?.hygiene ?? null;
-
-  function paint(fdi: number) {
-    if (props.disabled) return;
-    if (mode === "gigi") {
-      setSelected(fdi);
-      return;
-    }
-    props.onAdd({ code: brush, location: "gigi", fdi, fillingHasCaries: brush === "tambalan" ? false : null });
+    setSelected((current) => selectionAfterDentitionChange(current, next));
   }
 
-  function toggleToothFinding(code: DentalFinding["code"], extra?: Partial<DentalFinding>) {
-    if (selected == null) return;
-    const existing = props.findings.find(
-      (finding) => finding.fdi === selected && finding.code === code && (extra?.fillingHasCaries == null || finding.fillingHasCaries === extra.fillingHasCaries),
-    );
-    if (existing && extra?.fillingHasCaries == null) props.onDelete(existing.id);
-    else if (existing && extra?.fillingHasCaries != null) props.onDelete(existing.id);
-    else props.onAdd({ code, location: "gigi", fdi: selected, ...extra });
+  function toggleToothFinding(code: DentalFinding["code"], fillingHasCaries?: boolean) {
+    if (selected == null || props.disabled) return;
+    const existing = checklistMatch(props.findings, selected, code, fillingHasCaries);
+    if (existing) props.onDelete(existing.id);
+    else props.onAdd({ code, location: "gigi", fdi: selected, fillingHasCaries: fillingHasCaries ?? null });
   }
 
   return (
@@ -67,27 +76,43 @@ export function Odontogram(props: {
       <div className="row">
         <button type="button" className={dentition === "permanen" ? "" : "secondary"} onClick={() => chooseDentition("permanen")}>Gigi tetap</button>
         <button type="button" className={dentition === "sulung" ? "" : "secondary"} onClick={() => chooseDentition("sulung")}>Gigi susu</button>
-        <button type="button" className="secondary" onClick={() => setMode(mode === "gigi" ? "temuan" : "gigi")}>
-          {mode === "gigi" ? "Mode: pilih gigi dulu" : "Mode: pilih temuan dulu"}
-        </button>
+        {dentition === "permanen" && (
+          <button type="button" className="secondary" aria-pressed={showEights} onClick={() => {
+            setShowEights((current) => !current);
+            setSelected((current) => (current != null && [18, 28, 38, 48].includes(current) && showEights ? null : current));
+          }}>Tampilkan gigi 8</button>
+        )}
       </div>
-      <p className="muted">Sisi kiri layar adalah kanan pasien. Warna hanya penanda; daftar temuan di bawah tetap yang berlaku.</p>
-      {mode === "temuan" && (
-        <div className="chips">
-          {TOOTH_CODES.map((item) => (
-            <button type="button" key={item.code} className={brush === item.code ? "on" : ""} onClick={() => setBrush(item.code)}>{item.label}</button>
+      <p className="muted">Baris pertama tiap rahang adalah kanan pasien. Warna hanya penanda; daftar temuan di bawah tetap yang berlaku.</p>
+      {arches.map((arch) => (
+        <section key={arch.arch}>
+          <div className="arch-label">{arch.arch}</div>
+          {arch.rows.map((row) => (
+            <div key={row[0]} className={`tooth-row${row.length === 5 ? " five" : ""}${row.length === 8 ? " eight" : ""}`}>
+              {row.map((fdi) => {
+                const count = toothFindingCount(props.findings, fdi);
+                return (
+                  <button type="button" key={fdi} aria-pressed={selected === fdi} className={`tooth-tile${count > 0 ? " has" : ""}${selected === fdi ? " selected" : ""}`} onClick={() => setSelected(fdi)}>
+                    <ToothIcon marked={count > 0} />
+                    <span className="fdi">{fdi}</span>
+                    {count > 0 && <span className="count">{count} temuan</span>}
+                  </button>
+                );
+              })}
+            </div>
           ))}
-        </div>
-      )}
-      <div className="side-label"><span>Kanan pasien</span><span>Kiri pasien</span></div>
-      <Arch rows={rows.upper} teeth={props.teeth} findings={props.findings} selected={selected} onPick={paint} />
-      <Arch rows={rows.lower} teeth={props.teeth} findings={props.findings} selected={selected} onPick={paint} />
-      {selected != null && mode === "gigi" && (
+        </section>
+      ))}
+      {selected != null && (
         <div>
-          <h3>{toothLayLabel(selected)} · sisi {patientSide(selected)}</h3>
+          <div className="tooth-panel-head">
+            <h3>Gigi {selected}</h3>
+            <span>{selectedCount} temuan</span>
+          </div>
           <label>
             Status keberadaan
             <select
+              aria-label="Status keberadaan"
               value={props.teeth.find((tooth) => tooth.fdi === selected)?.presence ?? ""}
               disabled={props.disabled}
               onChange={(event) => props.onPresence(selected, event.target.value as Presence)}
@@ -96,13 +121,16 @@ export function Odontogram(props: {
               {PRESENCE.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
-          <div className="chips">
-            {TOOTH_CODES.map((item) => {
-              const on = props.findings.some((finding) => finding.fdi === selected && finding.code === item.code);
-              return <button type="button" key={item.code} className={on ? "on" : ""} disabled={props.disabled} onClick={() => toggleToothFinding(item.code)}>{item.label}</button>;
+          <div>
+            {CHECKLIST.map((item) => {
+              const on = checklistMatch(props.findings, selected, item.code, item.fillingHasCaries) != null;
+              return (
+                <button type="button" role="checkbox" aria-checked={on} key={`${item.code}-${item.fillingHasCaries ?? "any"}`} className={`tooth-check${on ? " on" : ""}`} disabled={props.disabled} onClick={() => toggleToothFinding(item.code, item.fillingHasCaries)}>
+                  <span className="box" aria-hidden="true">{on ? "✓" : ""}</span>
+                  <span>{item.label}</span>
+                </button>
+              );
             })}
-            <button type="button" className={props.findings.some((f) => f.fdi === selected && f.code === "tambalan" && f.fillingHasCaries === false) ? "on" : ""} disabled={props.disabled} onClick={() => toggleToothFinding("tambalan", { fillingHasCaries: false })}>Tambalan tanpa karies</button>
-            <button type="button" className={props.findings.some((f) => f.fdi === selected && f.code === "tambalan" && f.fillingHasCaries === true) ? "on" : ""} disabled={props.disabled} onClick={() => toggleToothFinding("tambalan", { fillingHasCaries: true })}>Tambalan dengan karies</button>
           </div>
         </div>
       )}
@@ -140,7 +168,8 @@ export function Odontogram(props: {
           className="secondary"
           disabled={props.disabled}
           onClick={() => {
-            const fdis = [...rows.upper.flat(), ...rows.lower.flat()];
+            const full = chartRows(dentition);
+            const fdis = [...full.upper.flat(), ...full.lower.flat()];
             if (window.confirm("Gigi pada bagan ini yang belum punya status akan ditandai ada. Temuan yang sudah ada tidak dihapus.")) {
               props.onExplicit(fdis);
             }
@@ -166,27 +195,16 @@ export function Odontogram(props: {
   );
 }
 
-function Arch(props: {
-  rows: number[][];
-  teeth: { fdi: number; presence: string }[];
-  findings: DentalFinding[];
-  selected: number | null;
-  onPick: (fdi: number) => void;
-}) {
+function ToothIcon(props: { marked: boolean }) {
   return (
-    <div className="arch">
-      {props.rows.map((row) => (
-        <div key={row[0]}>
-          {row.map((fdi) => {
-            const has = props.findings.some((finding) => finding.fdi === fdi);
-            return (
-              <button type="button" key={fdi} className={`tooth${has ? " has" : ""}${props.selected === fdi ? " selected" : ""}`} onClick={() => props.onPick(fdi)}>
-                {fdi}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
+    <svg className="tooth-icon" viewBox="0 0 48 56" aria-hidden="true">
+      <path
+        d="M14 6c4 0 6 5 10 5s6-5 10-5c8 0 12 10 10 18-2 8-6 10-8 14l-2 12c-1 3-5 3-6 0l-2-12h-4l-2 12c-1 3-5 3-6 0l-2-12c-2-4-6-6-8-14C2 16 6 6 14 6z"
+        fill={props.marked ? "#f3b7c0" : "#fff"}
+        stroke="#0f6e56"
+        strokeWidth="2"
+      />
+      {props.marked && <rect x="8" y="22" width="32" height="6" rx="2" fill="#e07a3d" />}
+    </svg>
   );
 }

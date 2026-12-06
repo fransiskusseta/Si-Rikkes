@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { chartRows, isValidFdi, patientSide, toothLayLabel, toothOnChart } from "../../src/lib/clinical/fdi";
+import { Odontogram, checklistMatch, selectionAfterDentitionChange, toothFindingCount } from "../../src/components/Odontogram";
+import { archTileRows, chartRows, isValidFdi, patientSide, toothLayLabel, toothOnChart } from "../../src/lib/clinical/fdi";
 import { PRESENCE_LABEL } from "../../src/lib/clinical/odontogram";
 import { restoredSection, textChoice } from "../../src/lib/clinical/sectionChoice";
 import {
@@ -56,6 +59,59 @@ describe("FDI chart", () => {
     expect(restoredSection(undefined, textChoice("Tidak ada kelainan", "Tidak ada kelainan"))).toBe("normal");
     expect(restoredSection(undefined, textChoice("", "Tidak ada keluhan"))).toBe("unset");
     expect(restoredSection("normal", textChoice("masih ada teks", "Tidak ada keluhan"))).toBe("normal");
+  });
+});
+
+describe("tooth tiles", () => {
+  const finding = {
+    id: "f1",
+    code: "karies" as const,
+    location: "gigi" as const,
+    fdi: 16,
+    sextant: null,
+    site: null,
+    fillingHasCaries: null,
+    hygiene: null,
+    malocclusion: null,
+    lesion: null,
+    detail: null,
+  };
+
+  it("renders seven teeth per permanent row and a finding caption, hiding third molars", () => {
+    const html = renderToStaticMarkup(createElement(Odontogram, {
+      teeth: [],
+      findings: [finding, { ...finding, id: "f2", code: "tambalan", fillingHasCaries: false }],
+      disabled: false,
+      explicitNormal: false,
+      protocolComplete: false,
+      indexLabel: "Indeks",
+      onAdd: () => {},
+      onDelete: () => {},
+      onPresence: () => {},
+      onHygiene: () => {},
+      onProtocol: () => {},
+      onExplicit: () => {},
+    }));
+    expect(archTileRows("permanen")[0].rows[0]).toEqual([17, 16, 15, 14, 13, 12, 11]);
+    expect(archTileRows("permanen", true)[0].rows[0][0]).toBe(18);
+    expect(archTileRows("sulung")[0].rows).toEqual([[55, 54, 53, 52, 51], [61, 62, 63, 64, 65]]);
+    expect(html).toContain("Rahang atas");
+    expect(html).toContain("Rahang bawah");
+    expect(html).toContain(">17<");
+    expect(html).toContain(">16<");
+    expect(html).not.toContain(">18<");
+    expect(html).toContain("2 temuan");
+    expect(html).toContain("Tampilkan gigi 8");
+    expect(toothFindingCount([finding], 16)).toBe(1);
+  });
+
+  it("clears a permanent tooth when switching to baby teeth and toggles a checklist row", () => {
+    expect(selectionAfterDentitionChange(16, "sulung")).toBeNull();
+    expect(selectionAfterDentitionChange(55, "sulung")).toBe(55);
+    const tambalan = { ...finding, id: "t", code: "tambalan" as const, fillingHasCaries: false };
+    expect(checklistMatch([finding, tambalan], 16, "karies")?.id).toBe("f1");
+    expect(checklistMatch([tambalan], 16, "tambalan", true)).toBeUndefined();
+    expect(checklistMatch([tambalan], 16, "tambalan", false)?.id).toBe("t");
   });
 });
 

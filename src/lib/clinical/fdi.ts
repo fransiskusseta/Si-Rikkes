@@ -82,6 +82,31 @@ export function chartRows(dentition: Dentition): { upper: number[][]; lower: num
   };
 }
 
+export function archTileRows(dentition: Dentition, showThirdMolars = false): { arch: string; rows: number[][] }[] {
+  if (dentition === "sulung") {
+    return [
+      { arch: "Rahang atas", rows: [[55, 54, 53, 52, 51], [61, 62, 63, 64, 65]] },
+      { arch: "Rahang bawah", rows: [[85, 84, 83, 82, 81], [71, 72, 73, 74, 75]] },
+    ];
+  }
+  return [
+    {
+      arch: "Rahang atas",
+      rows: [
+        showThirdMolars ? [18, 17, 16, 15, 14, 13, 12, 11] : [17, 16, 15, 14, 13, 12, 11],
+        showThirdMolars ? [21, 22, 23, 24, 25, 26, 27, 28] : [21, 22, 23, 24, 25, 26, 27],
+      ],
+    },
+    {
+      arch: "Rahang bawah",
+      rows: [
+        showThirdMolars ? [48, 47, 46, 45, 44, 43, 42, 41] : [47, 46, 45, 44, 43, 42, 41],
+        showThirdMolars ? [31, 32, 33, 34, 35, 36, 37, 38] : [31, 32, 33, 34, 35, 36, 37],
+      ],
+    },
+  ];
+}
+
 export function toothOnChart(fdi: number, dentition: Dentition): boolean {
   const rows = chartRows(dentition);
   return [...rows.upper, ...rows.lower].some((row) => row.includes(fdi));

@@ -38,14 +38,29 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4ebe7; v
 .stat b { display: block; font-size: 1.4rem; }
 
 .chart { display: grid; gap: 6px; }
-.arch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.side-label { display: flex; justify-content: space-between; font-size: 0.85rem; color: #52605a; }
-.tooth {
-  min-width: 42px; min-height: 42px; margin: 2px; padding: 4px;
-  background: white; color: #1c2430; border: 1px solid #c5d0cb;
+.arch-label { text-align: center; font-weight: 700; margin: 8px 0 4px; }
+.tooth-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 4px; }
+.tooth-row.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tooth-row.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.tooth-tile {
+  min-height: 76px; padding: 4px 2px; border-radius: 12px; border: 2px solid #d5ddd8;
+  background: #f7fbf9; color: #1c2430; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
 }
-.tooth.has { background: #fff4d6; }
-.tooth.selected { outline: 3px solid #0f6e56; }
+.tooth-tile.selected { border-color: #0f6e56; box-shadow: 0 0 0 1px #0f6e56; }
+.tooth-tile .fdi { font-weight: 700; line-height: 1; }
+.tooth-tile .count { font-size: 0.7rem; color: #8d1d32; line-height: 1.1; }
+.tooth-icon { width: 28px; height: 32px; }
+.tooth-panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.tooth-panel-head h3 { margin: 0; font-size: 1.5rem; }
+.tooth-check {
+  width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+  background: white; color: #1c2430; border: 0; border-bottom: 1px solid #e4ebe7; border-radius: 0; min-height: 48px;
+}
+.tooth-check .box {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid #0f6e56; display: grid; place-items: center; flex: none; font-size: 0.85rem;
+}
+.tooth-check.on { font-weight: 700; }
+.tooth-check.on .box { background: #0f6e56; color: white; }
 .finding-list { display: grid; gap: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button { background: #e7f3ef; color: #0f6e56; }
