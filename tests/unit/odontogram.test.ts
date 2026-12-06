@@ -101,13 +101,14 @@ describe("tooth tiles", () => {
     expect(html).toContain(">16<");
     expect(html).not.toContain(">18<");
     expect(html).toContain("2 temuan");
+    expect(html).not.toContain("0 temuan");
     expect(html).toContain("Tampilkan gigi bungsu (8)");
     expect(html).toContain('role="switch"');
     expect(html).toContain('data-shape="incisor"');
     expect(html).toContain('data-shape="canine"');
     expect(html).toContain('data-shape="premolar"');
     expect(html).toContain('data-shape="molar"');
-    expect(html).toContain('data-crown="down" data-roots="3" aria-hidden="true"><g transform="translate(0 84) scale(1 -1)">');
+    expect(html).toContain('data-crown="down" data-roots="3" aria-hidden="true"><g transform="translate(0 100) scale(1 -1)">');
     expect(html).toContain('data-crown="up" data-roots="2" aria-hidden="true"><g>');
     expect(html).toContain('data-roots="3"');
     expect(html).toContain('data-roots="2"');

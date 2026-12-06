@@ -72,7 +72,8 @@ export function Odontogram(props: {
   }
 
   return (
-    <div className="card">
+    <div className="card odontogram">
+      <ToothPaint />
       <div className="row">
         <button type="button" className={dentition === "permanen" ? "" : "secondary"} onClick={() => chooseDentition("permanen")}>Gigi tetap</button>
         <button type="button" className={dentition === "sulung" ? "" : "secondary"} onClick={() => chooseDentition("sulung")}>Gigi susu</button>
@@ -96,6 +97,7 @@ export function Odontogram(props: {
         )}
       </div>
       <p className="muted">Baris pertama tiap rahang adalah kanan pasien. Warna hanya penanda; daftar temuan di bawah tetap yang berlaku.</p>
+      <div className="tooth-grid">
       {arches.map((arch) => (
         <section key={arch.arch}>
           <div className="arch-label">{arch.arch}</div>
@@ -107,7 +109,7 @@ export function Odontogram(props: {
                   <button type="button" key={fdi} aria-pressed={selected === fdi} className={`tooth-tile${count > 0 ? " has" : ""}${selected === fdi ? " selected" : ""}`} onClick={() => setSelected(fdi)}>
                     <ToothFigure fdi={fdi} marked={count > 0} />
                     <span className="fdi">{fdi}</span>
-                    <span className="count">{count} temuan</span>
+                    {count > 0 && <span className="count">{count} temuan</span>}
                   </button>
                 );
               })}
@@ -115,6 +117,7 @@ export function Odontogram(props: {
           ))}
         </section>
       ))}
+      </div>
       {selected != null && (
         <div>
           <div className="tooth-panel-head">
@@ -206,55 +209,88 @@ export function Odontogram(props: {
   );
 }
 
+const TOOTH_BOX = 100;
+
+function ToothPaint() {
+  return (
+    <svg className="tooth-defs" width="0" height="0" aria-hidden="true">
+      <defs>
+        <linearGradient id="enamel" x1="18%" y1="0%" x2="82%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="46%" stopColor="#f7f2ea" />
+          <stop offset="100%" stopColor="#e6d5c4" />
+        </linearGradient>
+        <linearGradient id="enamel-pink" x1="18%" y1="0%" x2="84%" y2="100%">
+          <stop offset="0%" stopColor="#ffe3eb" />
+          <stop offset="48%" stopColor="#f6b7c8" />
+          <stop offset="100%" stopColor="#e48aa4" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 function ToothFigure(props: { fdi: number; marked: boolean }) {
   const shape = toothShape(props.fdi) ?? "molar";
   const crown = crownDirection(props.fdi);
   const roots = rootCount(props.fdi) ?? 1;
-  const wide = shape === "molar" || shape === "premolar";
-  const height = 84;
+  const drawing = TOOTH_DRAWING[shape];
+  const rootPaths = shape === "molar" && roots === 3 ? drawing.rootsUpper : drawing.roots;
   return (
-    <svg className={`tooth-glyph ${shape}`} viewBox={`0 0 ${wide ? 88 : 64} ${height}`} data-shape={shape} data-crown={crown} data-roots={roots} aria-hidden="true">
-      <g transform={crown === "down" ? `translate(0 ${height}) scale(1 -1)` : undefined}>
-        <Roots shape={shape} roots={roots} />
-        <Crown shape={shape} />
-        {props.marked && <rect className="band" x={wide ? 18 : 16} y="16" width={wide ? 52 : 32} height="8" rx="3" />}
+    <svg className={`tooth-glyph ${shape}`} viewBox={`0 0 ${drawing.width} ${TOOTH_BOX}`} data-shape={shape} data-crown={crown} data-roots={roots} aria-hidden="true">
+      <g transform={crown === "down" ? `translate(0 ${TOOTH_BOX}) scale(1 -1)` : undefined}>
+        {rootPaths.map((path) => <path key={path} className="root" d={path} />)}
+        <path className="crown" d={drawing.crown} />
+        <path className="shade" d={drawing.shade} />
+        <ellipse className="shine" cx={drawing.shine.cx} cy={drawing.shine.cy} rx={drawing.shine.rx} ry={drawing.shine.ry} />
+        {props.marked && <rect className="band" x={drawing.band.x} y={drawing.band.y} width={drawing.band.w} height="8" rx="4" />}
       </g>
     </svg>
   );
 }
 
-function Crown(props: { shape: "incisor" | "canine" | "premolar" | "molar" }) {
-  if (props.shape === "incisor") {
-    return <path className="crown" d="M18 16h28c2 0 4 2 4 6 0 8-2 14-6 16H20c-4-2-6-8-6-16 0-4 2-6 4-6z" />;
-  }
-  if (props.shape === "canine") {
-    return <path className="crown" d="M32 2l16 24c2 4 1 10-4 12H20c-5-2-6-8-4-12z" />;
-  }
-  if (props.shape === "premolar") {
-    return <path className="crown" d="M10 24 24 6l20 14L64 6l14 18c2 6 0 12-6 14H16c-6-2-8-8-6-14z" />;
-  }
-  return <path className="crown" d="M8 24 20 6l14 12 16-10 16 12 12-12 8 16c2 8-2 14-8 16H14c-6-2-8-8-6-16z" />;
-}
-
-function Roots(props: { shape: "incisor" | "canine" | "premolar" | "molar"; roots: number }) {
-  if (props.shape === "molar" && props.roots === 3) {
-    return (
-      <>
-        <path className="root" d="M16 38h12c1 12 0 28-2 38h-8c-2-10-3-26-2-38z" />
-        <path className="root" d="M38 38h12c1 14 0 28-2 38h-8c-2-10-3-24-2-38z" />
-        <path className="root" d="M60 38h12c1 12 0 28-2 38h-8c-2-10-3-26-2-38z" />
-      </>
-    );
-  }
-  if (props.shape === "molar") {
-    return (
-      <>
-        <path className="root" d="M18 38h16c2 14 0 30-3 40h-10c-3-10-5-26-3-40z" />
-        <path className="root" d="M54 38h16c2 14 0 30-3 40h-10c-3-10-5-26-3-40z" />
-      </>
-    );
-  }
-  const x = props.shape === "premolar" ? 36 : 26;
-  const width = props.shape === "premolar" ? 16 : 12;
-  return <path className="root" d={`M${x} 36h${width}c2 14 1 30-2 42h-${width - 4}c-3-12-4-28-2-42z`} />;
-}
+const TOOTH_DRAWING = {
+  incisor: {
+    width: 58,
+    crown: "M16 20C12 12 18 4 29 4C40 4 46 12 42 20C48 32 46 44 38 50C33 53 25 53 20 50C12 44 10 32 16 20Z",
+    roots: ["M22 46C20 62 22 80 27 94C29 98 31 98 33 94C38 80 40 62 38 46Z"],
+    rootsUpper: ["M22 46C20 62 22 80 27 94C29 98 31 98 33 94C38 80 40 62 38 46Z"],
+    shade: "M34 16C40 20 42 32 38 44C36 36 34 26 34 16Z",
+    shine: { cx: 24, cy: 18, rx: 7, ry: 9 },
+    band: { x: 16, y: 28, w: 26 },
+  },
+  canine: {
+    width: 64,
+    crown: "M32 2C46 12 54 26 50 42C47 54 40 58 32 58C24 58 17 54 14 42C10 26 18 12 32 2Z",
+    roots: ["M24 52C22 70 24 86 30 98C32 101 34 101 36 98C42 86 44 70 42 52Z"],
+    rootsUpper: ["M24 52C22 70 24 86 30 98C32 101 34 101 36 98C42 86 44 70 42 52Z"],
+    shade: "M40 18C48 26 50 40 44 52C42 40 40 28 40 18Z",
+    shine: { cx: 26, cy: 20, rx: 7, ry: 10 },
+    band: { x: 18, y: 30, w: 28 },
+  },
+  premolar: {
+    width: 78,
+    crown: "M12 34C8 20 18 6 30 10C36 12 38 20 39 24C42 18 48 8 58 8C70 8 76 20 72 36C76 48 68 58 54 60L26 60C14 58 6 48 12 34Z",
+    roots: ["M30 56C28 74 32 90 37 98C39 101 41 101 43 98C48 90 52 74 50 56Z"],
+    rootsUpper: ["M30 56C28 74 32 90 37 98C39 101 41 101 43 98C48 90 52 74 50 56Z"],
+    shade: "M48 16C58 22 62 36 56 52C52 40 48 26 48 16Z",
+    shine: { cx: 28, cy: 20, rx: 8, ry: 10 },
+    band: { x: 20, y: 32, w: 38 },
+  },
+  molar: {
+    width: 96,
+    crown: "M18 58C8 54 4 40 8 26C12 14 22 8 32 12C38 14 42 22 48 20C54 16 58 8 68 12C78 16 86 26 84 40C86 52 76 62 62 64C46 66 28 64 18 58Z",
+    roots: [
+      "M22 56C14 70 14 86 22 98C26 102 30 98 28 92C30 78 34 66 36 56Z",
+      "M58 56C60 68 62 82 68 94C72 100 78 100 76 92C82 78 80 66 72 56Z",
+    ],
+    rootsUpper: [
+      "M12 56C6 72 8 88 16 98C20 102 24 98 22 90C24 76 28 64 30 56Z",
+      "M40 58C38 74 40 90 46 100C50 104 54 100 52 92C54 78 56 66 52 58Z",
+      "M66 56C68 68 70 84 76 96C80 102 86 100 84 92C88 78 86 66 78 56Z",
+    ],
+    shade: "M58 18C72 24 80 38 72 54C66 42 60 28 58 18Z",
+    shine: { cx: 34, cy: 22, rx: 10, ry: 11 },
+    band: { x: 22, y: 34, w: 52 },
+  },
+} as const;
