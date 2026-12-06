@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
-import { errorText } from "../lib/api";
+import { errorText, rpc } from "../lib/api";
 import { buildReports, type ReportExam, type ReportStudent } from "../lib/report/buildReport";
 import { renderReportsHtml } from "../lib/report/renderReportHtml";
 import { supabase } from "../lib/supabase";
@@ -17,36 +17,24 @@ export function PrintPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [eventResult, peopleResult, examResult] = await Promise.all([
-        supabase!.from("events").select("name, event_date, location, institution_name, school_name").eq("id", eventId).single(),
-        supabase!.from("participants").select("id, participant_no, full_name, sex, event_classes(name, sort_order), event_groups(code)").eq("event_id", eventId),
-        supabase!.from("examinations").select(`participant_id, status, outcome, normal_explicit, verified_at, recommendation, anjuran_text, not_done_reason,
-          event_stations(code),
-          general_results(weight_kg, height_cm, bmi, bmi_z, nutrition_label, nutrition_reason, complaint, physical_findings, other_findings),
-          dental_tooth_status(fdi, presence),
-          dental_findings(finding_code, location_type, fdi, sextant, anatomical_site, filling_has_caries, hygiene, malocclusion, lesion, detail),
-          dental_exam_meta(index_status, dmft_d, dmft_m, dmft_f, dmft_total, perm_d, perm_m, perm_f, perm_total, index_note),
-          ent_results(hearing_performed, hearing_method, hearing_right, hearing_left, hearing_impression, notes),
-          ent_findings(code, side, detail),
-          eye_results(method, distance_m, correction, visus_od, visus_os, refraction_performed, refraction_od, refraction_os, notes),
-          eye_findings(code, side, detail)`).eq("event_id", eventId),
-      ]);
+      const bundle = await rpc<{ event: { name: string; event_date: string; location: string; institution_name: string; school_name: string | null }; students: Record<string, unknown>[] }>("event_print_bundle", { p_event_id: eventId });
       if (cancelled) return;
-      if (eventResult.error || peopleResult.error || examResult.error) {
-        const failure = eventResult.error || peopleResult.error || examResult.error;
-        setMessage(failure ? errorText(failure) : "Gagal memuat laporan.");
+      if (bundle.error || !bundle.data?.event) {
+        setMessage(bundle.error ? errorText(bundle.error) : "Gagal memuat laporan.");
         return;
       }
-      setEventMeta(eventResult.data);
+      setEventMeta(bundle.data.event);
       const examsByPerson = new Map<string, ReportExam[]>();
-      for (const row of (examResult.data ?? []) as Record<string, unknown>[]) {
-        const station = asOne<{ code: string }>(row.event_stations)?.code;
+      const people = bundle.data.students ?? [];
+      for (const person of people) {
+        for (const row of ((person.exams as Record<string, unknown>[]) ?? [])) {
+        const station = String(row.code ?? "");
         if (!station) continue;
-        const meta = asOne<Record<string, number | string | null>>(row.dental_exam_meta);
-        const general = asOne<Record<string, number | string | null>>(row.general_results);
-        const ent = asOne<Record<string, unknown>>(row.ent_results);
-        const eye = asOne<Record<string, unknown>>(row.eye_results);
-        const list = examsByPerson.get(String(row.participant_id)) ?? [];
+        const meta = asOne<Record<string, number | string | null>>(row.meta);
+        const general = asOne<Record<string, number | string | null>>(row.general);
+        const ent = asOne<Record<string, unknown>>(row.ent);
+        const eye = asOne<Record<string, unknown>>(row.eye);
+        const list = examsByPerson.get(String(person.id)) ?? [];
         list.push({
           code: station as ReportExam["code"],
           required: true,
@@ -70,7 +58,7 @@ export function PrintPage() {
             other: str(general.other_findings),
           } : null,
           dental: {
-            teeth: ((row.dental_tooth_status as { fdi: number; presence: string }[]) ?? []),
+            teeth: ((row.teeth as { fdi: number; presence: string }[]) ?? []),
             findings: ((row.dental_findings as Record<string, unknown>[]) ?? []).map((finding) => ({
               code: String(finding.finding_code),
               location: String(finding.location_type),
@@ -110,22 +98,19 @@ export function PrintPage() {
             findings: ((row.eye_findings as { code: string; side: string; detail: string | null }[]) ?? []),
           } : null,
         });
-        examsByPerson.set(String(row.participant_id), list);
+        examsByPerson.set(String(person.id), list);
+        }
       }
-      const students: (ReportStudent & { id: string })[] = ((peopleResult.data ?? []) as Record<string, unknown>[]).map((person) => {
-        const klass = asOne<{ name: string; sort_order: number }>(person.event_classes);
-        const group = asOne<{ code: string }>(person.event_groups);
-        return {
-          id: String(person.id),
-          participantNo: String(person.participant_no),
-          fullName: String(person.full_name),
-          className: klass?.name ?? "",
-          classSort: klass?.sort_order ?? 0,
-          groupCode: group?.code ?? "",
-          sex: String(person.sex),
-          exams: examsByPerson.get(String(person.id)) ?? [],
-        };
-      });
+      const students: (ReportStudent & { id: string })[] = people.map((person) => ({
+        id: String(person.id),
+        participantNo: String(person.participant_no),
+        fullName: String(person.full_name),
+        className: String(person.class_name ?? ""),
+        classSort: Number(person.class_sort ?? 0),
+        groupCode: String(person.group_code ?? ""),
+        sex: String(person.sex),
+        exams: examsByPerson.get(String(person.id)) ?? [],
+      }));
       const reports = buildReports(students);
       const approvedStudents = students.filter((student) => {
         const ready = ["umum", "gigi", "tht", "mata"].every((code) => {
@@ -135,13 +120,13 @@ export function PrintPage() {
         return ready;
       });
       setApprovedIds(approvedStudents.map((student) => ({ id: student.id, participantNo: student.participantNo })));
-      if (eventResult.data) {
+      {
         const eventInfo = {
-          name: eventResult.data.name,
-          eventDate: eventResult.data.event_date,
-          location: eventResult.data.location,
-          institutionName: eventResult.data.institution_name,
-          schoolName: eventResult.data.school_name,
+          name: bundle.data.event.name,
+          eventDate: bundle.data.event.event_date,
+          location: bundle.data.event.location,
+          institutionName: bundle.data.event.institution_name,
+          schoolName: bundle.data.event.school_name,
         };
         setHtml(renderReportsHtml(eventInfo, reports));
         setOfficialHtml(renderReportsHtml(eventInfo, buildReports(approvedStudents)));

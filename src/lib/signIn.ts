@@ -1,4 +1,4 @@
-import { perfOn } from "./perf";
+import { answerNextUserLookup, perfOn } from "./perf";
 import { supabase } from "./supabase";
 
 /**
@@ -31,10 +31,11 @@ export async function signInWithPassword(email: string, password: string): Promi
     return "Masuk gagal. Periksa koneksi, lalu coba lagi.";
   }
   logTokenTiming(endpoint, performance.now() - started);
-  const body = await response.json().catch(() => null) as { access_token?: string; refresh_token?: string } | null;
+  const body = await response.json().catch(() => null) as { access_token?: string; refresh_token?: string; user?: unknown } | null;
   if (!response.ok || !body?.access_token || !body.refresh_token) {
     return "Masuk gagal. Periksa email dan kata sandi.";
   }
+  if (body.user) answerNextUserLookup(body.user);
   const settleStarted = performance.now();
   const { error } = await supabase.auth.setSession({
     access_token: body.access_token,

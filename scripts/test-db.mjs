@@ -35,6 +35,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206200000_list_event_staff.sql");
   psqlFile("supabase/migrations/20261206210000_umum_section_choices.sql");
   psqlFile("supabase/migrations/20261206220000_verification_counts.sql");
+  psqlFile("supabase/migrations/20261206230000_list_events_and_print_bundle.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -223,6 +224,28 @@ await check("verifier bootstrap counts signed posts and lists unsigned finished 
     [ids.event],
   ));
   assert(hidden.rows[0].payload.awaiting_verification.length === 0, "petugas must not get the verifier queue");
+});
+
+await check("event list and print bundle are one call each", async () => {
+  const clerk = await asRole("authenticated", umum, (client) => client.query("select public.list_my_events() as payload"));
+  const clerkPayload = clerk.rows[0].payload;
+  assert(clerkPayload.is_admin === false, JSON.stringify(clerkPayload));
+  assert(clerkPayload.events.some((row) => row.id === ids.event && row.name), JSON.stringify(clerkPayload.events[0]));
+  const owner = await asRole("authenticated", admin, (client) => client.query("select public.list_my_events() as payload"));
+  assert(owner.rows[0].payload.is_admin === true, JSON.stringify(owner.rows[0].payload));
+  const none = await asRole("authenticated", outsider, (client) => client.query("select public.list_my_events() as payload"));
+  assert(none.rows[0].payload.is_admin === false && none.rows[0].payload.events.length === 0, JSON.stringify(none.rows[0].payload));
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query("select public.event_print_bundle($1)", [ids.event])),
+    "42501",
+  );
+  const printed = await asRole("authenticated", verifikator, (client) => client.query("select public.event_print_bundle($1) as payload", [ids.event]));
+  const bundle = printed.rows[0].payload;
+  assert(bundle.event.school_name === "SDN 02 Tanjungpinang Kota", JSON.stringify(bundle.event));
+  const student = bundle.students.find((row) => row.participant_no === "K6-01");
+  assert(student && student.exams.some((exam) => exam.code === "gigi" && exam.meta), JSON.stringify(student?.exams?.[0]));
+  const official = await asRole("authenticated", cetak, (client) => client.query("select public.event_print_bundle($1) as payload", [ids.event]));
+  assert(official.rows[0].payload.students.length === bundle.students.length, "print clerk sees the same roster");
 });
 
 await check("anon cannot call the dashboard", async () => {
@@ -1113,6 +1136,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206200000_list_event_staff.sql",
     "supabase/migrations/20261206210000_umum_section_choices.sql",
     "supabase/migrations/20261206220000_verification_counts.sql",
+    "supabase/migrations/20261206230000_list_events_and_print_bundle.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

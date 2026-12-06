@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { authToken, errorText, userIdFromAccessToken } from "../lib/api";
+import { errorText, rpc } from "../lib/api";
 import { leaveImmediately } from "../lib/sessionGate";
 import { supabase } from "../lib/supabase";
 
@@ -15,22 +15,11 @@ export function EventsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   async function load() {
-    const token = await authToken();
-    if (!supabase || !token) {
-      setLoaded(true);
-      return;
-    }
-    const userId = userIdFromAccessToken(token);
-    const { data, error } = await supabase.from("events").select("id, name, event_date, location, status, event_memberships!inner(role)").eq("event_memberships.user_id", userId ?? "").order("event_date").setHeader("Authorization", `Bearer ${token}`);
-    if (error) setMessage(errorText(error));
+    const result = await rpc<{ is_admin: boolean; events: EventRow[] }>("list_my_events", {});
+    if (result.error) setMessage(errorText(result.error));
     else {
-      const list = (data ?? []) as (EventRow & { event_memberships: { role: string }[] | { role: string } | null })[];
-      setIsAdmin(list.some((row) => {
-        const membership = row.event_memberships;
-        const roles = Array.isArray(membership) ? membership : membership ? [membership] : [];
-        return roles.some((item) => item.role === "admin");
-      }));
-      setRows(list);
+      setIsAdmin(Boolean(result.data?.is_admin));
+      setRows(result.data?.events ?? []);
     }
     setLoaded(true);
   }
