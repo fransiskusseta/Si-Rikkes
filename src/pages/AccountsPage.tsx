@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
+import { errorText, rpc } from "../lib/api";
 import { callAdminUsers, type AccountRow } from "../lib/adminUsers";
 import { MSG, STAFF_ROLES, passwordIssue, randomPassword, type StaffRole } from "../../supabase/functions/admin-users/handler";
 
@@ -18,10 +19,10 @@ export function AccountsPage() {
   useEffect(() => {
     if (membership.role !== "admin") return;
     let cancel = false;
-    void callAdminUsers({ op: "list", event_id: eventId }).then((result) => {
+    void rpc<AccountRow[]>("list_event_staff", { p_event_id: eventId }).then((result) => {
       if (cancel) return;
-      if (!result.body.ok) setNotice(result.body.error ?? "Daftar akun gagal dimuat.");
-      else setRows(result.body.accounts ?? []);
+      if (result.error) setNotice(errorText(result.error));
+      else setRows(result.data ?? []);
       setLoaded(true);
     });
     return () => { cancel = true; };

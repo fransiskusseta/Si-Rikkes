@@ -21,6 +21,7 @@ export const MSG = {
   savedAccount: "Akun baru tersimpan.",
   savedRole: "Peran tersimpan.",
   rolledBack: "Akun tidak jadi disimpan. Coba lagi.",
+  rollbackFailed: "Peran gagal disimpan, dan penghapusan akun auth juga gagal.",
   auditFailed: "Perubahan tersimpan, tetapi catatan audit gagal.",
   rate: "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.",
   badRequest: "Data akun tidak lengkap.",
@@ -41,7 +42,7 @@ export interface AdminDeps {
   listAccounts(eventId: string): Promise<AccountRow[]>;
   emailTaken(email: string): Promise<boolean>;
   createAuthUser(email: string, password: string): Promise<{ id: string } | { error: "duplicate" | "rate" | "other" }>;
-  deleteAuthUser(userId: string): Promise<void>;
+  deleteAuthUser(userId: string): Promise<{ error: string | null }>;
   insertStaff(input: { eventId: string; userId: string; fullName: string; role: StaffRole; stationCode: string | null }): Promise<{ error: "duplicate" | "bad_station" | "db" | null }>;
   updateRole(input: { eventId: string; userId: string; role: StaffRole; stationCode: string | null }): Promise<{ error: "not_found" | "bad_station" | "db" | null; account?: AccountRow }>;
   targetIsStaff(eventId: string, userId: string): Promise<boolean>;
@@ -135,7 +136,8 @@ export async function handleAdminUsers(jwt: string | null, raw: unknown, deps: A
     }
     const inserted = await deps.insertStaff({ eventId, userId: created.id, fullName, role, stationCode: station });
     if (inserted.error) {
-      await deps.deleteAuthUser(created.id);
+      const removed = await deps.deleteAuthUser(created.id);
+      if (removed.error) return json(500, { ok: false, error: `${MSG.rollbackFailed} ${removed.error}` });
       if (inserted.error === "duplicate") return json(409, { ok: false, error: MSG.duplicate });
       if (inserted.error === "bad_station") return json(400, { ok: false, error: MSG.stationUnknown });
       return json(500, { ok: false, error: MSG.rolledBack });
@@ -144,7 +146,8 @@ export async function handleAdminUsers(jwt: string | null, raw: unknown, deps: A
     try {
       await deps.audit({ actorId: callerId, eventId, action: "create_user", targetId: created.id });
     } catch {
-      await deps.deleteAuthUser(created.id);
+      const removed = await deps.deleteAuthUser(created.id);
+      if (removed.error) return json(500, { ok: false, error: `${MSG.rollbackFailed} ${removed.error}` });
       return json(500, { ok: false, error: MSG.rolledBack });
     }
     return json(200, { ok: true, message: MSG.savedAccount, account });

@@ -1,22 +1,35 @@
 import { createClient } from "npm:@supabase/supabase-js@2.86.2";
 import { handleAdminUsers, type AccountRow, type AdminDeps, type StaffRole } from "./handler.ts";
 
-const cors = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const allowedOrigins = new Set([
+  "https://si-rikkes-web.onrender.com",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:4173",
+  "http://127.0.0.1:4173",
+]);
 
-function json(status: number, body: Record<string, unknown>) {
-  return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+function corsFor(request: Request) {
+  const origin = request.headers.get("Origin");
+  const allow = origin && allowedOrigins.has(origin) ? origin : "https://si-rikkes-web.onrender.com";
+  return {
+    "Access-Control-Allow-Origin": allow,
+    Vary: "Origin",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  };
+}
+
+function json(request: Request, status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), { status, headers: { ...corsFor(request), "Content-Type": "application/json" } });
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
-  if (request.method !== "POST") return json(405, { ok: false, error: "Gunakan POST." });
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsFor(request) });
+  if (request.method !== "POST") return json(request, 405, { ok: false, error: "Gunakan POST." });
   const url = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!url || !serviceKey) return json(500, { ok: false, error: "Fungsi belum dikonfigurasi." });
+  if (!url || !serviceKey) return json(request, 500, { ok: false, error: "Fungsi belum dikonfigurasi." });
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const header = request.headers.get("Authorization") ?? "";
   const jwt = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
@@ -37,7 +50,7 @@ Deno.serve(async (request) => {
       return (data?.role as string | undefined) ?? null;
     },
     async listAccounts(eventId) {
-      const { data, error } = await admin.from("event_memberships").select("user_id, role, status, event_stations(code)").eq("event_id", eventId);
+      const { data, error } = await admin.from("event_memberships").select("user_id, role, status, event_stations(code)").eq("event_id", eventId).eq("status", "active");
       if (error || !data) return [];
       const ids = data.map((row) => String(row.user_id));
       const profiles = ids.length
@@ -84,7 +97,8 @@ Deno.serve(async (request) => {
       return { id: data.user.id };
     },
     async deleteAuthUser(userId) {
-      await admin.auth.admin.deleteUser(userId);
+      const { error } = await admin.auth.admin.deleteUser(userId);
+      return { error: error ? error.message : null };
     },
     async insertStaff(input) {
       let stationId: string | null = null;
@@ -165,5 +179,5 @@ Deno.serve(async (request) => {
     },
   };
   const result = await handleAdminUsers(jwt, raw, deps);
-  return json(result.status, result.body);
+  return json(request, result.status, result.body);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSections, type ReportExam } from "../../src/lib/report/buildReport";
-import { anjuranLabel, examStatusLabel } from "../../src/lib/report/labels";
+import { anjuranLabel, clinicalFindingLabel, examStatusLabel } from "../../src/lib/report/labels";
 import {
   deriveTht,
   hearingPayload,
@@ -102,5 +102,10 @@ describe("tap exam status", () => {
     expect(anjuranLabel("rujukan", "Rujuk untuk pembersihan serumen obturan")).toBe("Rujuk untuk pembersihan serumen obturan");
     expect(anjuranLabel("tidak_perlu_tindak_lanjut", null)).toBe("Tidak perlu tindak lanjut khusus");
     expect(anjuranLabel("rujukan", null)).not.toBe("rujukan");
+    expect(clinicalFindingLabel("serumen_sumbatan")).toBe("Serumen obturan");
+    expect(clinicalFindingLabel("hipertrofi_tonsil")).toBe("Hipertrofi tonsil");
+    expect(clinicalFindingLabel("tonsil_t1")).toBe("Tonsil T1");
+    expect(clinicalFindingLabel("tonsil_t3")).toBe("Tonsil T3");
+    expect(clinicalFindingLabel("karies")).toBe("Karies");
   });
 });

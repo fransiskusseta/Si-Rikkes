@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
+import { clinicalFindingLabel } from "../lib/report/labels";
 import { readBootstrap, subscribeBootstrap, type EventBootstrap } from "../lib/sessionCache";
 
 type Dash = EventBootstrap["dashboard"];
@@ -54,7 +55,7 @@ export function DashboardPage() {
         <p className="muted">Penyebut adalah peserta yang posnya berstatus selesai, bukan seluruh yang terdaftar. dmft/DMFT rata-rata hanya dari indeks lengkap ({dash.dental_index.lengkap} lengkap, {dash.dental_index.parsial} parsial).</p>
         <ul>
           {dash.findings.map((row) => (
-            <li key={`${row.station}-${row.code}`}>{row.station} · {row.code}: {row.numerator}/{row.denominator}</li>
+            <li key={`${row.station}-${row.code}`}>{row.station} · {clinicalFindingLabel(row.code)}: {row.numerator}/{row.denominator}</li>
           ))}
         </ul>
       </div>

@@ -29,7 +29,7 @@ function deps(over: Partial<AdminDeps> = {}): AdminDeps & { deleted: string[]; a
     listAccounts: async () => [],
     emailTaken: async () => false,
     createAuthUser: async () => ({ id: staffId }),
-    deleteAuthUser: async (userId) => { deleted.push(userId); },
+    deleteAuthUser: async (userId) => { deleted.push(userId); return { error: null }; },
     insertStaff: async () => ({ error: null }),
     updateRole: async () => ({ error: null, account: account() }),
     targetIsStaff: async () => true,
@@ -96,6 +96,17 @@ describe("admin user rules", () => {
     expect(missingPos.status).toBe(400);
     expect(broken.deleted).toEqual([staffId]);
     expect(broken.audits).toEqual([]);
+    const stuck = deps({
+      insertStaff: async () => ({ error: "db" }),
+      deleteAuthUser: async () => ({ error: "Database error deleting user" }),
+    });
+    const surfaced = await handleAdminUsers("jwt", {
+      op: "create_user", event_id: eventId, full_name: "Sari", email: "macet@example.com", role: "registrasi", password,
+    }, stuck);
+    expect(surfaced.status).toBe(500);
+    expect(String(surfaced.body.error)).toContain(MSG.rollbackFailed);
+    expect(String(surfaced.body.error)).toContain("Database error deleting user");
+    expect(String(surfaced.body.error)).not.toContain(password);
   });
 
   it("updates a role and refuses changing the caller's own role", async () => {

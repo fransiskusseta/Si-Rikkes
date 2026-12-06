@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { errorText } from "../lib/api";
+import { clinicalFindingLabel } from "../lib/report/labels";
 import { supabase } from "../lib/supabase";
 
 export function AggregatePage() {
@@ -28,7 +29,7 @@ export function AggregatePage() {
         lines.push(`pos,${row.code}_tidak_dilakukan,${row.tidak_dilakukan},`);
       }
       for (const row of dash.by_class) lines.push(`kelas,${row.name},${row.complete},${row.registered}`);
-      for (const row of dash.findings) lines.push(`temuan,${row.station}:${row.code},${row.numerator},${row.denominator}`);
+      for (const row of dash.findings) lines.push(`temuan,${row.station}:${clinicalFindingLabel(row.code)},${row.numerator},${row.denominator}`);
       setCsv(lines.join("\n"));
     });
   }, [eventId]);

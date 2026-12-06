@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { authToken } from "../lib/api";
+import { authToken, userIdFromAccessToken } from "../lib/api";
 import { leaveImmediately } from "../lib/sessionGate";
 import { supabase } from "../lib/supabase";
 
@@ -12,6 +12,7 @@ export function EventsPage() {
   const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   async function load() {
     const token = await authToken();
@@ -19,9 +20,18 @@ export function EventsPage() {
       setLoaded(true);
       return;
     }
-    const { data, error } = await supabase.from("events").select("id, name, event_date, location, status").order("event_date").setHeader("Authorization", `Bearer ${token}`);
+    const userId = userIdFromAccessToken(token);
+    const { data, error } = await supabase.from("events").select("id, name, event_date, location, status, event_memberships!inner(role)").eq("event_memberships.user_id", userId ?? "").order("event_date").setHeader("Authorization", `Bearer ${token}`);
     if (error) setMessage(error.message);
-    else setRows((data ?? []) as EventRow[]);
+    else {
+      const list = (data ?? []) as (EventRow & { event_memberships: { role: string }[] | { role: string } | null })[];
+      setIsAdmin(list.some((row) => {
+        const membership = row.event_memberships;
+        const roles = Array.isArray(membership) ? membership : membership ? [membership] : [];
+        return roles.some((item) => item.role === "admin");
+      }));
+      setRows(list);
+    }
     setLoaded(true);
   }
 
@@ -46,7 +56,7 @@ export function EventsPage() {
           ))}
         </ul>
       </div>
-      <form
+      {isAdmin && <form
         className="card"
         onSubmit={async (event) => {
           event.preventDefault();
@@ -69,8 +79,8 @@ export function EventsPage() {
         <h2>Kegiatan baru</h2>
         <label>Nama<input value={name} onChange={(event) => setName(event.target.value)} required minLength={3} /></label>
         <button type="submit">Buat draf</button>
-        {message && <p>{message}</p>}
-      </form>
+      </form>}
+      {message && <p role="alert">{message}</p>}
     </main>
   );
 }

@@ -89,10 +89,19 @@ export const ENT_LABEL: Record<string, string> = {
   deviasi_septum: "Deviasi septum",
   konka_hipertrofi: "Konka hipertrofi",
   polip: "Polip",
-  hipertrofi_tonsil: "Tonsil membesar",
+  hipertrofi_tonsil: "Hipertrofi tonsil",
+  tonsil_t0: "Tonsil T0",
+  tonsil_t1: "Tonsil T1",
+  tonsil_t2: "Tonsil T2",
+  tonsil_t3: "Tonsil T3",
+  tonsil_t4: "Tonsil T4",
   faringitis: "Faringitis",
   lainnya: "Temuan lain",
 };
+
+export function clinicalFindingLabel(code: string): string {
+  return ENT_LABEL[code] ?? EYE_LABEL[code] ?? FINDING_LABEL[code] ?? code;
+}
 
 export const EYE_LABEL: Record<string, string> = {
   penurunan_visus: "Penurunan visus",

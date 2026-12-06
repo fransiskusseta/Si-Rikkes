@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { chartRows, patientSide, sextantLabel, toothLayLabel, type Dentition } from "../lib/clinical/fdi";
 import type { DentalFinding, Hygiene, Presence } from "../lib/clinical/odontogram";
+import { FINDING_LABEL } from "../lib/report/labels";
 
 const TOOTH_CODES: { code: DentalFinding["code"]; label: string }[] = [
   { code: "karies", label: "Karies" },
@@ -159,7 +160,7 @@ export function Odontogram(props: {
       <ul className="finding-list">
         {props.findings.map((finding) => (
           <li key={finding.id}>
-            {finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.sextant || finding.site || finding.hygiene || ""}
+            {FINDING_LABEL[finding.code] ?? finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.sextant || finding.site || finding.hygiene || ""}
             <button type="button" className="secondary" disabled={props.disabled} onClick={() => props.onDelete(finding.id)}>Hapus temuan ini</button>
           </li>
         ))}

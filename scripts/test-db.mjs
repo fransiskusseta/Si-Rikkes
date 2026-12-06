@@ -32,6 +32,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206170000_find_participant.sql");
   psqlFile("supabase/migrations/20261206180000_one_round_trip.sql");
   psqlFile("supabase/migrations/20261206190000_rpc_matches_rls.sql");
+  psqlFile("supabase/migrations/20261206200000_list_event_staff.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -154,6 +155,23 @@ await check("anon cannot read participants", async () => {
     () => asRole("anon", null, (client) => client.query("select * from public.participants")),
     "42501",
   );
+});
+
+await check("a station clerk cannot create an event or list staff emails", async () => {
+  await expectError(
+    () => asRole("authenticated", umum, (client) => client.query(
+      "select public.create_event('Kegiatan petugas', 'sekolah', 'Lokasi', '2026-12-14', 'Instansi', 'Sekolah', null)",
+    )),
+    "42501",
+  );
+  await expectError(
+    () => asRole("authenticated", umum, (client) => client.query("select public.list_event_staff($1)", [ids.event])),
+    "42501",
+  );
+  const listed = await asRole("authenticated", admin, (client) => client.query("select public.list_event_staff($1) as rows", [ids.event]));
+  const accounts = listed.rows[0].rows;
+  assert(accounts.some((row) => row.role === "petugas" && row.email && row.email.includes("@")), JSON.stringify(accounts[0]));
+  assert(accounts.every((row) => row.status === "active"), "revoked staff must stay off the account list");
 });
 
 await check("anon cannot call the dashboard", async () => {
@@ -1041,6 +1059,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206170000_find_participant.sql",
     "supabase/migrations/20261206180000_one_round_trip.sql",
     "supabase/migrations/20261206190000_rpc_matches_rls.sql",
+    "supabase/migrations/20261206200000_list_event_staff.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
