@@ -3,6 +3,15 @@ import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
 import { errorText } from "../lib/api";
+import {
+  cameraErrorMessage,
+  decodeQrImage,
+  frameSize,
+  hasNativeBarcodeDetector,
+  isParticipantQrToken,
+  SCAN_INTERVAL_MS,
+  shouldAcceptToken,
+} from "../lib/qrScan";
 import { supabase } from "../lib/supabase";
 
 interface Hit {
@@ -12,6 +21,8 @@ interface Hit {
   event_classes: { name: string } | { name: string }[] | null;
 }
 
+type Detector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+
 export function IdentifyPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
   const [query, setQuery] = useState("");
@@ -19,72 +30,176 @@ export function IdentifyPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const searchRef = useRef<(raw: string) => Promise<void>>(async () => {});
+  const lastScan = useRef<{ token: string; at: number } | null>(null);
+
+  async function searchValue(raw: string) {
+    setConfirmed(false);
+    setHit(null);
+    const value = raw.trim();
+    const hex = /^[0-9a-f]{32}$/i.test(value);
+    const no = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(value);
+    if (!hex && !no) {
+      setMessage("Masukkan nomor peserta atau token QR yang valid.");
+      return;
+    }
+    if (!supabase) {
+      setMessage("Supabase belum dikonfigurasi.");
+      return;
+    }
+    setSearching(true);
+    setMessage("Mencari…");
+    try {
+      const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId);
+      const { data, error } = hex
+        ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
+        : await request.eq("participant_no", value).maybeSingle();
+      if (error) setMessage(errorText(error));
+      else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
+      else {
+        setHit(data as Hit);
+        setMessage(null);
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Pencarian gagal.");
+    } finally {
+      setSearching(false);
+    }
+  }
+  searchRef.current = searchValue;
 
   useEffect(() => {
+    if (!cameraOn) return;
     const video = videoRef.current;
-    if (!video || !("BarcodeDetector" in window)) return;
-    let stop = false;
-    const detector = new (window as unknown as { BarcodeDetector: new (opts: { formats: string[] }) => { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector({ formats: ["qr_code"] });
-    navigator.mediaDevices?.getUserMedia({ video: { facingMode: "environment" } }).then((stream) => {
-      video.srcObject = stream;
-      void video.play();
-      const tick = async () => {
-        if (stop) return;
-        const codes = await detector.detect(video).catch(() => []);
-        if (codes[0]?.rawValue) setQuery(codes[0].rawValue.trim());
-        requestAnimationFrame(() => void tick());
-      };
-      void tick();
-    }).catch(() => setMessage("Kamera tidak tersedia. Gunakan nomor peserta."));
-    return () => {
-      stop = true;
-      const stream = video.srcObject as MediaStream | null;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    let stopped = false;
+    let timer = 0;
+    let stream: MediaStream | null = null;
+    const native = hasNativeBarcodeDetector();
+    const detector: Detector | null = native
+      ? new (window as unknown as { BarcodeDetector: new (opts: { formats: string[] }) => Detector }).BarcodeDetector({ formats: ["qr_code"] })
+      : null;
+
+    const stopTracks = () => {
+      stopped = true;
+      window.clearTimeout(timer);
       stream?.getTracks().forEach((track) => track.stop());
+      stream = null;
+      video.srcObject = null;
     };
-  }, []);
+
+    const readFrame = async () => {
+      if (stopped) return;
+      if (video.readyState >= 2) {
+        let text: string | null = null;
+        if (detector) {
+          const codes = await detector.detect(video).catch(() => []);
+          text = codes[0]?.rawValue?.trim() ?? null;
+        } else {
+          const size = frameSize(video.videoWidth, video.videoHeight);
+          if (size.width > 0) {
+            canvas.width = size.width;
+            canvas.height = size.height;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            if (context) {
+              context.drawImage(video, 0, 0, size.width, size.height);
+              const pixels = context.getImageData(0, 0, size.width, size.height);
+              text = decodeQrImage(pixels.data, pixels.width, pixels.height);
+            }
+          }
+        }
+        if (text && isParticipantQrToken(text) && shouldAcceptToken(text, lastScan.current, Date.now())) {
+          const token = text.trim().toLowerCase();
+          lastScan.current = { token, at: Date.now() };
+          stopTracks();
+          setCameraOn(false);
+          setQuery(token);
+          try {
+            navigator.vibrate?.(80);
+          } catch {
+            /* vibration is optional */
+          }
+          void searchRef.current(token);
+          return;
+        }
+        if (text && !isParticipantQrToken(text)) {
+          setMessage("QR terbaca, tetapi isinya bukan token peserta. Ketik nomor peserta.");
+        }
+      }
+      timer = window.setTimeout(() => void readFrame(), SCAN_INTERVAL_MS);
+    };
+
+    (async () => {
+      if (!window.isSecureContext) {
+        setMessage(cameraErrorMessage(null, false));
+        setCameraOn(false);
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMessage("Peramban ini tidak menyediakan kamera. Ketik nomor peserta.");
+        setCameraOn(false);
+        return;
+      }
+      try {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        } catch (error) {
+          if (error instanceof Error && error.name === "OverconstrainedError") {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          } else {
+            throw error;
+          }
+        }
+        if (stopped) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        video.srcObject = stream;
+        video.muted = true;
+        video.playsInline = true;
+        await video.play();
+        timer = window.setTimeout(() => void readFrame(), SCAN_INTERVAL_MS);
+      } catch (error) {
+        stopTracks();
+        setCameraOn(false);
+        setMessage(cameraErrorMessage(error, window.isSecureContext));
+      }
+    })();
+
+    return () => {
+      stopTracks();
+    };
+  }, [cameraOn]);
 
   const className = Array.isArray(hit?.event_classes) ? hit?.event_classes[0]?.name : hit?.event_classes?.name;
 
   return (
     <div className="card">
       <h2>Cari siswa</h2>
-      <p>QR hanya berisi token acak. Konfirmasi nama dan kelas sebelum membuka formulir.</p>
-      {"BarcodeDetector" in window ? <video ref={videoRef} muted playsInline style={{ width: "100%", maxHeight: 220, background: "#111" }} /> : <p className="muted">Pemindaian kamera tidak tersedia di peramban ini. Ketik nomor peserta.</p>}
+      <p>QR hanya berisi token acak. Konfirmasi nama dan kelas sebelum membuka formulir. Ketik nomor jika kamera tidak bisa dipakai.</p>
+      <div className="row">
+        {!cameraOn ? (
+          <button type="button" onClick={() => { setMessage(null); setCameraOn(true); }}>Mulai pindai</button>
+        ) : (
+          <button type="button" className="secondary" onClick={() => setCameraOn(false)}>Hentikan</button>
+        )}
+      </div>
+      <video
+        ref={videoRef}
+        muted
+        autoPlay
+        playsInline
+        style={{ width: cameraOn ? "100%" : 0, maxHeight: cameraOn ? 240 : 0, background: "#111" }}
+      />
+      <canvas ref={canvasRef} hidden />
       <form
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
           event.preventDefault();
-          setConfirmed(false);
-          setHit(null);
-          const value = query.trim();
-          const hex = /^[0-9a-f]{32}$/i.test(value);
-          const no = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(value);
-          if (!hex && !no) {
-            setMessage("Masukkan nomor peserta atau token QR yang valid.");
-            return;
-          }
-          if (!supabase) {
-            setMessage("Supabase belum dikonfigurasi.");
-            return;
-          }
-          setSearching(true);
-          setMessage("Mencari…");
-          try {
-            const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId);
-            const { data, error } = hex
-              ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
-              : await request.eq("participant_no", value).maybeSingle();
-            if (error) setMessage(errorText(error));
-            else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
-            else {
-              setHit(data as Hit);
-              setMessage(null);
-            }
-          } catch (error) {
-            setMessage(error instanceof Error ? error.message : "Pencarian gagal.");
-          } finally {
-            setSearching(false);
-          }
+          void searchValue(query);
         }}
       >
         <label>Nomor peserta atau token<input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Nomor peserta" /></label>

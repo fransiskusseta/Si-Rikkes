@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.86.2",
+    "jsqr": "1.4.0",
     "papaparse": "5.5.3",
     "qrcode": "1.5.4",
     "react": "19.2.1",
