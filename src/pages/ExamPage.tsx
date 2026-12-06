@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useOutletContext, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useOutletContext, useParams } from "react-router-dom";
 import type { Membership } from "../App";
 import { Odontogram } from "../components/Odontogram";
 import { SaveNotice } from "../components/SaveNotice";
 import { authToken, errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
-import { isSessionFailure, loginPath, whenAccessToken, installedGate } from "../lib/sessionGate";
+import { examEntryTarget, installedGate, isSessionFailure, loginPath, useClearOnSignOut, viewEpoch, whenAccessToken } from "../lib/sessionGate";
 import type { DentalFinding, Hygiene } from "../lib/clinical/odontogram";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 import { supabase } from "../lib/supabase";
@@ -35,7 +35,7 @@ function first<T>(value: T | T[] | null | undefined): T | null {
 
 export function ExamPage() {
   const { membership } = useOutletContext<{ eventId: string; membership: Membership }>();
-  const { participantId = "", station = "" } = useParams();
+  const { eventId = "", participantId = "", station = "" } = useParams();
   const location = useLocation();
   const routeConfirmed = Boolean((location.state as { confirmed?: boolean } | null)?.confirmed);
   const [accepted, setAccepted] = useState(routeConfirmed);
@@ -46,11 +46,22 @@ export function ExamPage() {
   const [detail, setDetail] = useState<string | undefined>();
   const currentStudent = useRef(participantId);
   currentStudent.current = participantId;
+  const wrongStation = examEntryTarget(membership.role, membership.stationCode, eventId, station);
+  useClearOnSignOut(() => {
+    setStudent(null);
+    setExam(null);
+    setExamLoaded(false);
+    setSave("idle");
+    setDetail(undefined);
+    setAccepted(false);
+  });
 
   const writable = membership.role === "petugas" && membership.stationCode === station;
 
   async function load() {
+    const seen = viewEpoch();
     const gate = installedGate();
+    if (viewEpoch() !== seen) return;
     if (!supabase || !gate) {
       setDetail(errorText({ code: "401", message: "session_missing" }));
       setSave("error");
@@ -60,6 +71,7 @@ export function ExamPage() {
     const outcome = await whenAccessToken(gate, async () => authToken(), async (token) => {
       await loadAuthenticated(token);
     });
+    if (viewEpoch() !== seen) return;
     if (outcome === "blocked") {
       setDetail(errorText({ code: "401", message: "session_missing" }));
       setSave("error");
@@ -68,7 +80,9 @@ export function ExamPage() {
   }
 
   async function loadAuthenticated(token: string) {
+    const seen = viewEpoch();
     const person = await supabase!.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+    if (viewEpoch() !== seen) return;
     if (person.error && isSessionFailure(person.error)) {
       setDetail(errorText(person.error));
       setSave("error");
@@ -85,6 +99,7 @@ export function ExamPage() {
     }
     if (writable) {
       const ensured = await rpc("ensure_examination", { p_participant_id: participantId, p_station_code: station });
+      if (viewEpoch() !== seen) return;
       if (ensured.error || !ensured.data?.ok) {
         setDetail(errorText(ensured.error));
         setSave("error");
@@ -106,6 +121,7 @@ export function ExamPage() {
         eye_findings(id, code, side, detail)`)
       .eq("participant_id", participantId)
       .setHeader("Authorization", `Bearer ${token}`);
+    if (viewEpoch() !== seen) return;
     if (error) {
       setDetail(errorText(error));
       setSave("error");
@@ -161,12 +177,14 @@ export function ExamPage() {
   }, [participantId, routeConfirmed]);
 
   useEffect(() => {
+    if (wrongStation) return;
     let cancel = false;
     void (async () => {
+      const seen = viewEpoch();
       const token = await authToken();
-      if (cancel || !token || !supabase) return;
+      if (cancel || viewEpoch() !== seen || !token || !supabase) return;
       const person = await supabase.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
-      if (cancel) return;
+      if (cancel || viewEpoch() !== seen) return;
       if (person.error) {
         setDetail(errorText(person.error));
         setSave("error");
@@ -183,13 +201,13 @@ export function ExamPage() {
     return () => {
       cancel = true;
     };
-  }, [participantId]);
+  }, [participantId, wrongStation]);
 
   useEffect(() => {
-    if (!accepted) return;
+    if (!accepted || wrongStation) return;
     setExamLoaded(false);
     void load();
-  }, [participantId, station, accepted]);
+  }, [participantId, station, accepted, wrongStation]);
 
   function commit(studentAtStart: string, pending: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) {
     setSave("saving");
@@ -197,6 +215,7 @@ export function ExamPage() {
   }
 
   async function after(studentAtStart: string, result: { data: RpcResult | null; error: { message?: string; code?: string } | null }) {
+    const seen = viewEpoch();
     if (studentAtStart !== currentStudent.current) {
       setSave("stale");
       return;
@@ -207,13 +226,15 @@ export function ExamPage() {
       return;
     }
     await load();
-    if (studentAtStart !== currentStudent.current) {
+    if (viewEpoch() !== seen || studentAtStart !== currentStudent.current) {
       setSave("stale");
       return;
     }
     setSave("saved");
     setDetail(undefined);
   }
+
+  if (wrongStation) return <Navigate to={wrongStation} replace />;
 
   if (!accepted) {
     return (

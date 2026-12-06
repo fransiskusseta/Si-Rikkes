@@ -1,12 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { errorText } from "../../src/lib/api";
 import {
   authGate,
+  beginLogout,
+  consumeReturn,
   createSessionGate,
+  endLogoutRedirect,
+  examEntryTarget,
+  noteSignedOut,
+  postLoginDestination,
   safeNext,
+  subscribeSignOut,
   whenAccessToken,
   type GateSession,
+  type KeyValue,
 } from "../../src/lib/sessionGate";
+
+afterEach(() => {
+  endLogoutRedirect();
+});
+
+function memory(): KeyValue {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+function paramsOf(loginTo: string): URLSearchParams {
+  return new URL(loginTo, "http://local").searchParams;
+}
 
 const EXAM = "/kegiatan/evt/p/pid/umum";
 
@@ -59,12 +88,60 @@ describe("exam route reload waits for the session", () => {
     emit("INITIAL_SESSION", null);
     await expect(pending).resolves.toBe("blocked");
     expect(calls).toEqual([]);
-    expect(authGate(null, EXAM)).toEqual({
-      status: "anonymous",
-      loginTo: "/masuk?next=%2Fkegiatan%2Fevt%2Fp%2Fpid%2Fumum",
-    });
+    const storage = memory();
+    const gateResult = authGate(null, EXAM, storage);
+    expect(gateResult.status).toBe("anonymous");
+    if (gateResult.status !== "anonymous") return;
+    const params = paramsOf(gateResult.loginTo);
+    expect(consumeReturn(params.get("next"), params.get("ticket"), storage)).toBe(EXAM);
     expect(safeNext("/kegiatan/evt/p/pid/umum")).toBe(EXAM);
     expect(safeNext("//evil.example")).toBeNull();
+    expect(safeNext("https://evil.example/kegiatan")).toBeNull();
+  });
+
+  it("logout drops the previous return path and the previous participant", () => {
+    const storage = memory();
+    const first = authGate(null, EXAM, storage);
+    expect(first.status).toBe("anonymous");
+    if (first.status !== "anonymous") return;
+    const stale = paramsOf(first.loginTo);
+    let student: string | null = "K1-01";
+    const stop = subscribeSignOut(() => {
+      student = null;
+    });
+    beginLogout(storage);
+    expect(student).toBeNull();
+    expect(storage.getItem("si-rikkes.return-path")).toBeNull();
+    expect(authGate(null, EXAM, storage)).toEqual({ status: "anonymous", loginTo: "/masuk" });
+    expect(consumeReturn(stale.get("next"), stale.get("ticket"), storage)).toBeNull();
+    const otherTab = memory();
+    const again = authGate(null, EXAM, storage);
+    expect(again.status).toBe("anonymous");
+    if (again.status !== "anonymous") return;
+    endLogoutRedirect();
+    const restored = authGate(null, EXAM, storage);
+    expect(restored.status).toBe("anonymous");
+    if (restored.status !== "anonymous") return;
+    const ticket = paramsOf(restored.loginTo).get("ticket");
+    expect(consumeReturn(EXAM, ticket, otherTab)).toBeNull();
+    expect(again.loginTo).toBe("/masuk");
+    stop();
+  });
+
+  it("sends a petugas off another station's form and keeps their own", () => {
+    expect(postLoginDestination(EXAM, { role: "petugas", stationCode: "tht" })).toBe("/kegiatan/evt/cari");
+    expect(postLoginDestination(EXAM, { role: "petugas", stationCode: "umum" })).toBe(EXAM);
+    expect(postLoginDestination(EXAM, { role: "verifikator", stationCode: null })).toBe(EXAM);
+    expect(postLoginDestination(EXAM, null)).toBe("/kegiatan/evt/cari");
+    expect(examEntryTarget("petugas", "tht", "evt", "umum")).toBe("/kegiatan/evt/cari");
+    expect(examEntryTarget("petugas", "tht", "evt", "tht")).toBeNull();
+    let student: string | null = "Nama siswa lama";
+    const stop = subscribeSignOut(() => {
+      student = null;
+    });
+    noteSignedOut(memory());
+    expect(student).toBeNull();
+    stop();
   });
 
   it("says the session ended when the RPC is rejected as anonymous", () => {

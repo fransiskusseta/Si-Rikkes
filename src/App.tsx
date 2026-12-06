@@ -13,7 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ParticipantsPage } from "./pages/ParticipantsPage";
 import { PrintPage } from "./pages/PrintPage";
 import { StaffPage } from "./pages/StaffPage";
-import { authGate, isSessionFailure } from "./lib/sessionGate";
+import { authGate, beginLogout, isSessionFailure, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
 import { supabase } from "./lib/supabase";
 
 export interface Membership {
@@ -96,18 +96,26 @@ function EventShell() {
   const [membership, setMembership] = useState<Membership | null>(null);
   const [missing, setMissing] = useState(false);
   const [sessionNote, setSessionNote] = useState<string | null>(null);
+  useClearOnSignOut(() => {
+    setMembership(null);
+    setEventName("");
+    setMissing(false);
+    setSessionNote(null);
+  });
 
   useEffect(() => {
     if (!supabase || !eventId) return;
     let cancelled = false;
     (async () => {
+      const seen = viewEpoch();
       const token = await authToken();
-      if (cancelled) return;
+      if (cancelled || viewEpoch() !== seen) return;
       if (!token) {
         if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
         return;
       }
       const { data: userData } = await supabase.auth.getUser(token);
+      if (cancelled || viewEpoch() !== seen) return;
       const userId = userData.user?.id;
       if (!userId) {
         if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
@@ -124,7 +132,7 @@ function EventShell() {
           .setHeader("Authorization", `Bearer ${token}`)
           .maybeSingle(),
       ]);
-      if (cancelled) return;
+      if (cancelled || viewEpoch() !== seen) return;
       const failure = [eventResult.error, memberResult.error].find((item) => item && isSessionFailure(item));
       if (failure) {
         setSessionNote(errorText(failure));
@@ -159,8 +167,9 @@ function EventShell() {
           type="button"
           className="secondary"
           onClick={async () => {
+            beginLogout();
             await supabase?.auth.signOut();
-            navigate("/");
+            navigate("/masuk", { replace: true });
           }}
         >
           Keluar

@@ -3,6 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
 import { errorText } from "../lib/api";
+import { useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import {
   cameraErrorMessage,
   decodeQrImage,
@@ -35,8 +36,18 @@ export function IdentifyPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const searchRef = useRef<(raw: string) => Promise<void>>(async () => {});
   const lastScan = useRef<{ token: string; at: number } | null>(null);
+  useClearOnSignOut(() => {
+    setQuery("");
+    setHit(null);
+    setConfirmed(false);
+    setMessage(null);
+    setSearching(false);
+    setCameraOn(false);
+    lastScan.current = null;
+  });
 
   async function searchValue(raw: string) {
+    const seen = viewEpoch();
     setConfirmed(false);
     setHit(null);
     const value = raw.trim();
@@ -57,6 +68,7 @@ export function IdentifyPage() {
       const { data, error } = hex
         ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
         : await request.eq("participant_no", value).maybeSingle();
+      if (viewEpoch() !== seen) return;
       if (error) setMessage(errorText(error));
       else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
       else {
@@ -66,7 +78,7 @@ export function IdentifyPage() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Pencarian gagal.");
     } finally {
-      setSearching(false);
+      if (viewEpoch() === seen) setSearching(false);
     }
   }
   searchRef.current = searchValue;

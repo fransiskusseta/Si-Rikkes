@@ -1,11 +1,35 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { safeNext } from "../lib/sessionGate";
+import { authToken } from "../lib/api";
+import { browserStorage, consumeReturn, endLogoutRedirect, parseExamPath, postLoginDestination } from "../lib/sessionGate";
 import { configError, supabase } from "../lib/supabase";
+
+async function membershipForEvent(eventId: string): Promise<{ role: string; stationCode: string | null } | null> {
+  const token = await authToken();
+  if (!token || !supabase) return null;
+  const { data: userData } = await supabase.auth.getUser(token);
+  const userId = userData.user?.id;
+  if (!userId) return null;
+  const { data, error } = await supabase
+    .from("event_memberships")
+    .select("role, event_stations(code)")
+    .eq("event_id", eventId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .setHeader("Authorization", `Bearer ${token}`)
+    .maybeSingle();
+  if (error || !data) return null;
+  const station = data.event_stations as { code: string } | { code: string }[] | null;
+  const stationCode = Array.isArray(station) ? station[0]?.code ?? null : station?.code ?? null;
+  return { role: String(data.role), stationCode };
+}
 
 export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  useEffect(() => {
+    endLogoutRedirect();
+  }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(configError());
@@ -32,7 +56,10 @@ export function LoginPage() {
             setMessage("Masuk gagal. Periksa email dan kata sandi.");
             return;
           }
-          navigate(safeNext(params.get("next")) ?? "/kegiatan");
+          const next = consumeReturn(params.get("next"), params.get("ticket"), browserStorage());
+          const form = next ? parseExamPath(next) : null;
+          const membership = form ? await membershipForEvent(form.eventId) : null;
+          navigate(postLoginDestination(next, membership));
         }}
       >
         <label>
