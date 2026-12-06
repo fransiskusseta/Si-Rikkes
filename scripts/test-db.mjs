@@ -29,6 +29,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206140000_bmi_for_age_status.sql");
   psqlFile("supabase/migrations/20261206150000_ent_tap_findings.sql");
   psqlFile("supabase/migrations/20261206160000_atomic_station_save.sql");
+  psqlFile("supabase/migrations/20261206170000_find_participant.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -831,6 +832,20 @@ await check("THT save stores findings and Ada kelainan together, including expli
   assert(saved.findings.some((item) => item.code === "tonsil_t3" && item.side === "kiri"), JSON.stringify(saved.findings));
 });
 
+await check("find_participant uses the event number and does not leak another event", async () => {
+  const row = await asRole("authenticated", umum, (client) => client.query(
+    "select public.find_participant($1, 'K2-01') as hit, public.find_participant($1, 'X1-01') as other",
+    [ids.event],
+  ));
+  const hit = row.rows[0].hit;
+  assert(hit.participant_no === "K2-01" && hit.full_name.includes("Siswa"), JSON.stringify(hit));
+  assert(row.rows[0].other === null, JSON.stringify(row.rows[0].other));
+  await expectError(
+    () => asRole("anon", null, (client) => client.query("select public.find_participant($1, 'K2-01')", [ids.event])),
+    "42501",
+  );
+});
+
 await check("other-event admin cannot be used to read this event's dashboard", async () => {
   await expectError(
     () => asRole("authenticated", admin2, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
@@ -874,6 +889,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206140000_bmi_for_age_status.sql",
     "supabase/migrations/20261206150000_ent_tap_findings.sql",
     "supabase/migrations/20261206160000_atomic_station_save.sql",
+    "supabase/migrations/20261206170000_find_participant.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

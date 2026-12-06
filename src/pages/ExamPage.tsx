@@ -4,6 +4,7 @@ import type { Membership } from "../App";
 import { Odontogram } from "../components/Odontogram";
 import { SaveNotice } from "../components/SaveNotice";
 import { authToken, errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
+import { timed } from "../lib/perf";
 import { examEntryTarget, installedGate, isSessionFailure, loginPath, useClearOnSignOut, viewEpoch, whenAccessToken } from "../lib/sessionGate";
 import type { DentalFinding, Hygiene } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
@@ -25,7 +26,8 @@ import {
   tonsilGradeFromCode,
 } from "../lib/clinical/tapExam";
 import { TonsilGrades } from "../components/TonsilGrade";
-import { FINDING_LABEL } from "../lib/report/labels";
+import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
+import { cachedEvent, examKnown, rememberExam, studentById } from "../lib/sessionCache";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 import { supabase } from "../lib/supabase";
 
@@ -123,17 +125,32 @@ export function ExamPage() {
   }
 
   async function loadAuthenticated(token: string) {
+    const client = supabase;
+    if (!client) return;
     const seen = viewEpoch();
-    const person = await supabase!.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
-    if (viewEpoch() !== seen) return;
-    if (person.error && isSessionFailure(person.error)) {
-      setDetail(errorText(person.error));
-      setSave("error");
-      setExamLoaded(true);
-      return;
+    const cachedStudent = studentById(eventId, participantId);
+    const eventDate = cachedEvent(eventId)?.eventDate ?? null;
+    if (cachedStudent) {
+      setStudent({
+        full_name: cachedStudent.fullName,
+        participant_no: cachedStudent.participantNo,
+        className: cachedStudent.className,
+        sex: cachedStudent.sex,
+        birthDate: cachedStudent.birthDate,
+        eventDate,
+      });
+    } else {
+      const person = await timed("select participant", () => client.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle());
+      if (viewEpoch() !== seen) return;
+      if (person.error && isSessionFailure(person.error)) {
+        setDetail(errorText(person.error));
+        setSave("error");
+        setExamLoaded(true);
+        return;
+      }
+      if (person.data) setStudent(readStudent(person.data as StudentRow));
     }
-    if (person.data) setStudent(readStudent(person.data as StudentRow));
-    if (writable) {
+    if (writable && !examKnown(eventId, participantId, station)) {
       const ensured = await rpc("ensure_examination", { p_participant_id: participantId, p_station_code: station });
       if (viewEpoch() !== seen) return;
       if (ensured.error || !ensured.data?.ok) {
@@ -143,7 +160,7 @@ export function ExamPage() {
         return;
       }
     }
-    const { data, error } = await supabase!
+    const { data, error } = await timed("select examination", () => client
       .from("examinations")
       .select(`id, version, status, outcome, recommendation, anjuran_text, normal_explicit, verified_at, not_done_reason,
         event_stations(code),
@@ -156,7 +173,7 @@ export function ExamPage() {
         eye_results(method, distance_m, correction, visus_od, visus_os, notes, section_choices),
         eye_findings(id, code, side, detail)`)
       .eq("participant_id", participantId)
-      .setHeader("Authorization", `Bearer ${token}`);
+      .setHeader("Authorization", `Bearer ${token}`));
     if (viewEpoch() !== seen) return;
     if (error) {
       setDetail(errorText(error));
@@ -207,6 +224,7 @@ export function ExamPage() {
       eyeFindings: (row.eye_findings as ExamBundle["eyeFindings"]) ?? [],
     });
     setExamLoaded(true);
+    rememberExam(eventId, participantId, station);
   }
 
   useEffect(() => {
@@ -218,9 +236,24 @@ export function ExamPage() {
     let cancel = false;
     void (async () => {
       const seen = viewEpoch();
+      const known = studentById(eventId, participantId);
+      if (known) {
+        if (!cancel) {
+          setStudent({
+            full_name: known.fullName,
+            participant_no: known.participantNo,
+            className: known.className,
+            sex: known.sex,
+            birthDate: known.birthDate,
+            eventDate: cachedEvent(eventId)?.eventDate ?? null,
+          });
+        }
+        return;
+      }
+      const client = supabase;
       const token = await authToken();
-      if (cancel || viewEpoch() !== seen || !token || !supabase) return;
-      const person = await supabase.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+      if (cancel || viewEpoch() !== seen || !token || !client) return;
+      const person = await timed("select participant", () => client.from("participants").select("full_name, participant_no, sex, birth_date, event_classes(name), events(event_date)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle());
       if (cancel || viewEpoch() !== seen) return;
       if (person.error) {
         setDetail(errorText(person.error));
@@ -335,7 +368,7 @@ export function ExamPage() {
     <div>
       <div className="card">
         <h2>{student?.full_name} · {student?.participant_no} · kelas {student?.className}</h2>
-        <p>Pos {station}. Status: <strong>{exam.status}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
+        <p>Pos {station}. Status: <strong>{examStatusLabel(exam.status, exam.outcome)}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
         <SaveNotice state={save} detail={detail} />
       </div>
       {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(steps) => void persistChain(steps)} />}
@@ -865,8 +898,8 @@ function Workflow(props: {
   return (
     <div className="card">
       <h3>Status pos</h3>
-      <p>Status: <strong>{props.exam.status === "selesai" ? (props.exam.outcome === "normal" ? "Normal" : props.exam.outcome === "kelainan" ? "Ada kelainan" : props.exam.outcome) : props.exam.status === "tidak_dilakukan" ? "Tidak dilakukan" : "Belum selesai"}</strong></p>
-      {props.exam.recommendation && <p>Anjuran tersimpan: {props.exam.recommendation}</p>}
+      <p>Status: <strong>{examStatusLabel(props.exam.status, props.exam.outcome)}</strong></p>
+      {anjuranLabel(props.exam.recommendation, props.exam.anjuran_text) && <p>Anjuran tersimpan: {anjuranLabel(props.exam.recommendation, props.exam.anjuran_text)}</p>}
       <label>Alasan tidak dilakukan<textarea value={reason} disabled={props.readOnly} onChange={(event) => setReason(event.target.value)} /></label>
       <button type="button" disabled={props.readOnly || reason.trim().length < 3} onClick={() => props.onSave(rpc("set_exam_workflow", {
         p_examination_id: props.exam.id,

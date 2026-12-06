@@ -155,13 +155,17 @@ export function thtSummary(state: ThtState): string {
   }
   for (const side of ["kanan", "kiri"] as const) {
     const grade = state.tonsil[side];
-    if (grade == null) continue;
-    parts.push(`Tonsil ${side}: T${grade}`);
+    if (tonsilAbnormal(grade)) parts.push(`Tonsil ${side}: T${grade}`);
   }
   if (state.throatFindings.length) parts.push(`Tenggorok: ${state.throatFindings.map(chipLabel).join(", ")}`);
   if (state.hear.kanan === "curiga_gangguan" || state.hear.kiri === "curiga_gangguan") {
     parts.push("Pendengaran: curiga gangguan");
   }
+  const hearingNote = state.hearing === "tidak" ? "Pendengaran: tidak dilakukan" : "";
+  if (parts.length === 0 && emptyThtSections(state).length === 0) {
+    return hearingNote ? `Semua bagian normal; ${hearingNote}` : "Semua bagian normal";
+  }
+  if (hearingNote) parts.push(hearingNote);
   return parts.join("; ");
 }
 

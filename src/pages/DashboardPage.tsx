@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
-import { supabase } from "../lib/supabase";
+import { rpc } from "../lib/api";
 
 interface Dash {
   registered: number;
@@ -24,16 +24,18 @@ export function DashboardPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data, error: dashError } = await supabase!.rpc("dashboard_aggregate", { p_event_id: eventId });
+      const skipList = membership.role === "koordinator" || membership.role === "petugas_cetak";
+      const [dashResult, list] = await Promise.all([
+        rpc("dashboard_aggregate", { p_event_id: eventId }),
+        skipList ? Promise.resolve(null) : rpc("incomplete_participants", { p_event_id: eventId }),
+      ]);
       if (cancelled) return;
-      if (dashError) {
-        setError(dashError.message);
+      if (dashResult.error) {
+        setError(dashResult.error.message);
         return;
       }
-      setDash(data as Dash);
-      if (membership.role === "koordinator" || membership.role === "petugas_cetak") return;
-      const list = await supabase!.rpc("incomplete_participants", { p_event_id: eventId });
-      if (!cancelled && !list.error) setMissing(list.data as typeof missing);
+      setDash(dashResult.data as unknown as Dash);
+      if (list && !list.error) setMissing(list.data as unknown as typeof missing);
     })();
     return () => { cancelled = true; };
   }, [eventId, membership.role]);

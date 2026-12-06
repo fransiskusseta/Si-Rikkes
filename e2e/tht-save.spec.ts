@@ -7,7 +7,7 @@ const examId = "33333333-3333-4333-8333-333333333333";
 
 test("THT Simpan sends findings and Ada kelainan in one request", async ({ page }) => {
   const session = {
-    access_token: "eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.sig",
+    access_token: "eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYXV0aGVudGljYXRlZCIsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSJ9.sig",
     refresh_token: "refresh-token",
     expires_in: 3600,
     expires_at: Math.floor(Date.now() / 1000) + 3600,
@@ -37,7 +37,7 @@ test("THT Simpan sends findings and Ada kelainan in one request", async ({ page 
       return json(one ? { role: "petugas", event_stations: { code: "tht" } } : [{ role: "petugas", event_stations: { code: "tht" } }]);
     }
     if (url.includes("/rest/v1/participants")) {
-      const student = { full_name: "Siswa K3-07", participant_no: "K3-07", sex: "L", birth_date: "2017-03-10", event_classes: { name: "3" }, events: { event_date: "2026-12-14" } };
+      const student = { id: participantId, full_name: "Siswa K3-07", participant_no: "K3-07", qr_token: "ab".repeat(16), sex: "L", birth_date: "2017-03-10", event_classes: { name: "3" }, events: { event_date: "2026-12-14" } };
       return json(one ? student : [student]);
     }
     if (url.includes("/rest/v1/examinations")) {

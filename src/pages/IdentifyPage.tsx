@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
-import { authToken, errorText } from "../lib/api";
+import { authToken, errorText, rpc } from "../lib/api";
+import { findCachedStudent, rosterPromise } from "../lib/sessionCache";
 import { useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import {
   cameraErrorMessage,
@@ -69,15 +70,26 @@ export function IdentifyPage() {
     setSearching(true);
     setMessage("Mencari…");
     try {
-      const request = supabase.from("participants").select("id, full_name, participant_no, event_classes(name)").eq("event_id", eventId).setHeader("Authorization", `Bearer ${token}`);
-      const { data, error } = hex
-        ? await request.eq("qr_token", value.toLowerCase()).maybeSingle()
-        : await request.eq("participant_no", value).maybeSingle();
+      const roster = await rosterPromise(eventId);
+      const cached = roster ? findCachedStudent(eventId, value) : undefined;
+      if (roster && !cached) {
+        if (viewEpoch() !== seen) return;
+        setMessage("Tidak ditemukan pada kegiatan ini.");
+        return;
+      }
+      if (cached) {
+        if (viewEpoch() !== seen) return;
+        setHit({ id: cached.id, full_name: cached.fullName, participant_no: cached.participantNo, event_classes: { name: cached.className } });
+        setMessage(null);
+        return;
+      }
+      const found = await rpc("find_participant", { p_event_id: eventId, p_query: value });
       if (viewEpoch() !== seen) return;
-      if (error) setMessage(errorText(error));
-      else if (!data) setMessage("Tidak ditemukan pada kegiatan ini.");
+      if (found.error) setMessage(errorText(found.error));
+      else if (!found.data) setMessage("Tidak ditemukan pada kegiatan ini.");
       else {
-        setHit(data as Hit);
+        const row = found.data as unknown as { id: string; full_name: string; participant_no: string; class_name: string };
+        setHit({ id: row.id, full_name: row.full_name, participant_no: row.participant_no, event_classes: { name: row.class_name } });
         setMessage(null);
       }
     } catch (error) {

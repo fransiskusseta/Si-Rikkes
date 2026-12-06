@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSections, type ReportExam } from "../../src/lib/report/buildReport";
+import { anjuranLabel, examStatusLabel } from "../../src/lib/report/labels";
 import {
   deriveTht,
   hearingPayload,
@@ -28,6 +29,7 @@ describe("tap exam status", () => {
   it("treats a fully normal THT exam as normal, without calling skipped hearing normal", () => {
     const state = ready();
     expect(deriveTht(state)).toEqual({ outcome: "normal", empty: [] });
+    expect(thtSummary(state)).toBe("Semua bagian normal; Pendengaran: tidak dilakukan");
     expect(hearingPayload(state)?.hearing_impression).toBe("tidak_dilakukan");
     expect(hearingPayload(state)?.hearing_impression).not.toBe("normal");
   });
@@ -92,5 +94,13 @@ describe("tap exam status", () => {
     expect(text).toContain("Tonsil kiri: T4 (>75% orofaring)");
     expect(text).toContain("Pendengaran: Tidak dilakukan.");
     expect(text).not.toMatch(/tonsil_t2|kosong berarti normal/i);
+  });
+
+  it("shows Indonesian status and prefers the stored anjuran sentence", () => {
+    expect(examStatusLabel("belum_diperiksa", "belum_dinilai")).toBe("Belum diperiksa");
+    expect(examStatusLabel("selesai", "kelainan")).toBe("Selesai · Ada kelainan");
+    expect(anjuranLabel("rujukan", "Rujuk untuk pembersihan serumen obturan")).toBe("Rujuk untuk pembersihan serumen obturan");
+    expect(anjuranLabel("tidak_perlu_tindak_lanjut", null)).toBe("Tidak perlu tindak lanjut khusus");
+    expect(anjuranLabel("rujukan", null)).not.toBe("rujukan");
   });
 });

@@ -29,6 +29,28 @@ export const RECOMMENDATION_LABEL: Record<string, string> = {
   segera: "Perlu penanganan segera",
 };
 
+export const EXAM_STATUS_LABEL: Record<string, string> = {
+  belum_diperiksa: "Belum diperiksa",
+  dalam_proses: "Pemeriksaan belum selesai",
+  selesai: "Selesai",
+  tidak_dilakukan: "Tidak dilakukan",
+};
+
+export function examStatusLabel(status: string, outcome: string | null): string {
+  if (status === "selesai" && outcome === "normal") return "Selesai · Normal";
+  if (status === "selesai" && outcome === "kelainan") return "Selesai · Ada kelainan";
+  if (status === "tidak_dilakukan") return "Tidak dilakukan";
+  return EXAM_STATUS_LABEL[status] ?? "Belum selesai";
+}
+
+/** Prefer the sentence stored for the examiner. Fall back to the short code label. */
+export function anjuranLabel(code: string | null | undefined, text: string | null | undefined): string | null {
+  const sentence = text?.trim();
+  if (sentence) return sentence;
+  if (!code) return null;
+  return RECOMMENDATION_LABEL[code] ?? null;
+}
+
 export const HYGIENE_LABEL: Record<string, string> = {
   baik: "baik",
   sedang: "sedang",

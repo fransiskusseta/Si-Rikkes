@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { authToken, errorText } from "./lib/api";
+import { authToken, errorText, userIdFromAccessToken } from "./lib/api";
+import { timed } from "./lib/perf";
+import { cachedEvent, rememberEvent, rememberRoster, trackRosterLoad, type RosterStudent } from "./lib/sessionCache";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { AggregatePage } from "./pages/AggregatePage";
@@ -104,7 +106,15 @@ function EventShell() {
   });
 
   useEffect(() => {
-    if (!supabase || !eventId) return;
+    const client = supabase;
+    if (!client || !eventId) return;
+    const known = cachedEvent(eventId);
+    if (known) {
+      setEventName(known.name);
+      setMembership(known.membership);
+      setMissing(false);
+      return;
+    }
     let cancelled = false;
     (async () => {
       const seen = viewEpoch();
@@ -114,23 +124,39 @@ function EventShell() {
         if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
         return;
       }
-      const { data: userData } = await supabase.auth.getUser(token);
-      if (cancelled || viewEpoch() !== seen) return;
-      const userId = userData.user?.id;
+      const userId = userIdFromAccessToken(token);
       if (!userId) {
         if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
         return;
       }
+      const rosterPromise = trackRosterLoad(eventId, timed("select roster", async () => {
+        const roster = await client.from("participants").select("id, full_name, participant_no, qr_token, sex, birth_date, event_classes(name)").eq("event_id", eventId).setHeader("Authorization", `Bearer ${token}`);
+        if (roster.error || !roster.data) return [];
+        return roster.data.map((row) => {
+          const klass = row.event_classes as { name: string } | { name: string }[] | null;
+          const className = Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "";
+          return {
+            id: String(row.id),
+            fullName: String(row.full_name),
+            participantNo: String(row.participant_no),
+            className,
+            sex: (row.sex as string | null) ?? null,
+            birthDate: (row.birth_date as string | null) ?? null,
+            qrToken: String(row.qr_token),
+          } satisfies RosterStudent;
+        });
+      }));
       const [eventResult, memberResult] = await Promise.all([
-        supabase.from("events").select("name").eq("id", eventId).setHeader("Authorization", `Bearer ${token}`).maybeSingle(),
-        supabase
+        timed("select event", () => client.from("events").select("name, event_date").eq("id", eventId).setHeader("Authorization", `Bearer ${token}`).maybeSingle()),
+        timed("select membership", () => client
           .from("event_memberships")
           .select("role, event_stations(code)")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .eq("status", "active")
           .setHeader("Authorization", `Bearer ${token}`)
-          .maybeSingle(),
+          .maybeSingle()),
+        rosterPromise,
       ]);
       if (cancelled || viewEpoch() !== seen) return;
       const failure = [eventResult.error, memberResult.error].find((item) => item && isSessionFailure(item));
@@ -144,8 +170,13 @@ function EventShell() {
       }
       const station = memberResult.data.event_stations as { code: string } | { code: string }[] | null;
       const stationCode = Array.isArray(station) ? station[0]?.code ?? null : station?.code ?? null;
-      setEventName(eventResult.data?.name ?? "Kegiatan");
-      setMembership({ role: memberResult.data.role as string, stationCode });
+      const membership = { role: memberResult.data.role as string, stationCode };
+      const name = eventResult.data?.name ?? "Kegiatan";
+      rememberEvent(eventId, { name, eventDate: (eventResult.data?.event_date as string | null) ?? null, membership });
+      const roster = await rosterPromise;
+      rememberRoster(eventId, roster);
+      setEventName(name);
+      setMembership(membership);
     })();
     return () => {
       cancelled = true;

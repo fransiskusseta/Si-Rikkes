@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { timedFetch } from "./perf";
 import { installSessionGate } from "./sessionGate";
 
 export function publishableKeyProblem(key: string | undefined): string | null {
@@ -31,6 +32,10 @@ function makeClient(): SupabaseClient | null {
       autoRefreshToken: true,
       detectSessionInUrl: true,
       flowType: "pkce",
+      lock: async (_name, _acquireTimeout, fn) => fn(),
+    },
+    global: {
+      fetch: timedFetch(fetch),
     },
   });
   installSessionGate(client.auth);

@@ -1,4 +1,5 @@
 import type { PostgrestError } from "@supabase/supabase-js";
+import { timed } from "./perf";
 import { accessTokenForData, installedGate, isSessionFailure } from "./sessionGate";
 import { supabase } from "./supabase";
 
@@ -50,12 +51,25 @@ export async function authToken(): Promise<string | null> {
 
 export async function rpc(fn: string, args: Record<string, unknown>): Promise<{ data: RpcResult | null; error: PostgrestError | null }> {
   if (!supabase) return { data: null, error: { message: "Supabase belum dikonfigurasi.", code: "config", details: "", hint: "", name: "config" } };
+  const client = supabase;
   const token = await authToken();
-  if (!token) return { data: null, error: sessionMissing };
-  const { data, error } = await supabase.rpc(fn, args).setHeader("Authorization", `Bearer ${token}`);
+  if (!client || !token) return { data: null, error: sessionMissing };
+  const { data, error } = await timed(`rpc ${fn}`, () => client.rpc(fn, args).setHeader("Authorization", `Bearer ${token}`));
   return { data: (data as RpcResult | null) ?? null, error };
 }
 
 export function newMutationId(): string {
   return crypto.randomUUID();
+}
+
+export function userIdFromAccessToken(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const padded = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+    const json = JSON.parse(atob(padded)) as { sub?: string };
+    return typeof json.sub === "string" ? json.sub : null;
+  } catch {
+    return null;
+  }
 }

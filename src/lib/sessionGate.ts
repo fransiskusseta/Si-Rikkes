@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { clearSessionCache } from "./sessionCache";
 
 /**
  * Data calls wait for INITIAL_SESSION.
@@ -134,6 +135,7 @@ export function clearStoredReturn(storage: KeyValue | null = browserStorage()): 
 export function noteSignedOut(storage: KeyValue | null = browserStorage()): void {
   epoch += 1;
   clearStoredReturn(storage);
+  clearSessionCache();
   for (const listener of signOutListeners) listener();
 }
 
