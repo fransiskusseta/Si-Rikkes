@@ -1,4 +1,5 @@
 import type { PostgrestError } from "@supabase/supabase-js";
+import { accessTokenForData, installedGate, isSessionFailure } from "./sessionGate";
 import { supabase } from "./supabase";
 
 export type SaveState = "idle" | "saving" | "saved" | "error" | "stale";
@@ -13,8 +14,9 @@ export interface RpcResult {
   inserted?: number;
 }
 
-export function errorText(error: { message?: string; code?: string } | null): string {
+export function errorText(error: { message?: string; code?: string; status?: number } | null): string {
   const message = error?.message ?? "";
+  if (isSessionFailure(error)) return "Sesi berakhir, silakan masuk lagi.";
   if (error?.code === "40001" || message.includes("version_conflict")) {
     return "Data berubah di perangkat lain. Muat ulang. Simpanan ini belum masuk.";
   }
@@ -34,9 +36,23 @@ export function errorText(error: { message?: string; code?: string } | null): st
   return message || "Gagal menyimpan. Server belum mengonfirmasi.";
 }
 
+const sessionMissing = { message: "session_missing", code: "401", details: "", hint: "", name: "AuthSessionMissing" };
+
+export async function authToken(): Promise<string | null> {
+  const gate = installedGate();
+  const client = supabase;
+  if (!gate || !client) return null;
+  return accessTokenForData(gate, async () => {
+    const { data } = await client.auth.getSession();
+    return data.session?.access_token ?? null;
+  });
+}
+
 export async function rpc(fn: string, args: Record<string, unknown>): Promise<{ data: RpcResult | null; error: PostgrestError | null }> {
   if (!supabase) return { data: null, error: { message: "Supabase belum dikonfigurasi.", code: "config", details: "", hint: "", name: "config" } };
-  const { data, error } = await supabase.rpc(fn, args);
+  const token = await authToken();
+  if (!token) return { data: null, error: sessionMissing };
+  const { data, error } = await supabase.rpc(fn, args).setHeader("Authorization", `Bearer ${token}`);
   return { data: (data as RpcResult | null) ?? null, error };
 }
 

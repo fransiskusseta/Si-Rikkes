@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useOutletContext, useParams } from "react-router-dom";
+import { Link, useLocation, useOutletContext, useParams } from "react-router-dom";
 import type { Membership } from "../App";
 import { Odontogram } from "../components/Odontogram";
 import { SaveNotice } from "../components/SaveNotice";
-import { errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
+import { authToken, errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
+import { isSessionFailure, loginPath, whenAccessToken, installedGate } from "../lib/sessionGate";
 import type { DentalFinding, Hygiene } from "../lib/clinical/odontogram";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 import { supabase } from "../lib/supabase";
@@ -49,7 +50,31 @@ export function ExamPage() {
   const writable = membership.role === "petugas" && membership.stationCode === station;
 
   async function load() {
-    const person = await supabase!.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).maybeSingle();
+    const gate = installedGate();
+    if (!supabase || !gate) {
+      setDetail(errorText({ code: "401", message: "session_missing" }));
+      setSave("error");
+      setExamLoaded(true);
+      return;
+    }
+    const outcome = await whenAccessToken(gate, async () => authToken(), async (token) => {
+      await loadAuthenticated(token);
+    });
+    if (outcome === "blocked") {
+      setDetail(errorText({ code: "401", message: "session_missing" }));
+      setSave("error");
+      setExamLoaded(true);
+    }
+  }
+
+  async function loadAuthenticated(token: string) {
+    const person = await supabase!.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+    if (person.error && isSessionFailure(person.error)) {
+      setDetail(errorText(person.error));
+      setSave("error");
+      setExamLoaded(true);
+      return;
+    }
     if (person.data) {
       const klass = person.data.event_classes as { name: string } | { name: string }[] | null;
       setStudent({
@@ -63,6 +88,7 @@ export function ExamPage() {
       if (ensured.error || !ensured.data?.ok) {
         setDetail(errorText(ensured.error));
         setSave("error");
+        setExamLoaded(true);
         return;
       }
     }
@@ -78,7 +104,8 @@ export function ExamPage() {
         ent_findings(id, code, side, detail),
         eye_results(method, distance_m, correction, visus_od, visus_os, notes),
         eye_findings(id, code, side, detail)`)
-      .eq("participant_id", participantId);
+      .eq("participant_id", participantId)
+      .setHeader("Authorization", `Bearer ${token}`);
     if (error) {
       setDetail(errorText(error));
       setSave("error");
@@ -134,8 +161,17 @@ export function ExamPage() {
   }, [participantId, routeConfirmed]);
 
   useEffect(() => {
+    let cancel = false;
     void (async () => {
-      const person = await supabase!.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).maybeSingle();
+      const token = await authToken();
+      if (cancel || !token || !supabase) return;
+      const person = await supabase.from("participants").select("full_name, participant_no, event_classes(name)").eq("id", participantId).setHeader("Authorization", `Bearer ${token}`).maybeSingle();
+      if (cancel) return;
+      if (person.error) {
+        setDetail(errorText(person.error));
+        setSave("error");
+        return;
+      }
       if (!person.data) return;
       const klass = person.data.event_classes as { name: string } | { name: string }[] | null;
       setStudent({
@@ -144,6 +180,9 @@ export function ExamPage() {
         className: Array.isArray(klass) ? klass[0]?.name ?? "" : klass?.name ?? "",
       });
     })();
+    return () => {
+      cancel = true;
+    };
   }, [participantId]);
 
   useEffect(() => {
@@ -182,6 +221,12 @@ export function ExamPage() {
         <h2>Konfirmasi identitas</h2>
         {student ? <p><strong>{student.full_name}</strong> · {student.participant_no} · kelas {student.className}</p> : <p>Memuat identitas…</p>}
         <p>Jangan membuka formulir sebelum nama dan kelas sesuai dengan siswa di depan Anda.</p>
+        {detail && (
+          <p role="alert">
+            {detail}
+            {detail.includes("Sesi berakhir") && <> <Link to={loginPath(`${location.pathname}${location.search}`)}>Masuk lagi</Link></>}
+          </p>
+        )}
         <button type="button" disabled={!student} onClick={() => setAccepted(true)}>Identitas sesuai</button>
       </div>
     );
@@ -191,7 +236,14 @@ export function ExamPage() {
     return <p>Pos ini bukan pos Anda.</p>;
   }
   if (!exam) {
-    if (save === "error") return <p role="alert">{detail}</p>;
+    if (save === "error") {
+      return (
+        <p role="alert">
+          {detail}
+          {detail?.includes("Sesi berakhir") && <> <Link to={loginPath(`${location.pathname}${location.search}`)}>Masuk lagi</Link></>}
+        </p>
+      );
+    }
     if (!examLoaded) return <p role="status">Memuat pemeriksaan…</p>;
     return <p role="alert">Belum ada pemeriksaan pada pos ini. Baris dibuat saat akun petugas pos mulai mengisi.</p>;
   }

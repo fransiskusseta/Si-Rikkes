@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { safeNext } from "../lib/sessionGate";
 import { configError, supabase } from "../lib/supabase";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(configError());
@@ -30,7 +32,7 @@ export function LoginPage() {
             setMessage("Masuk gagal. Periksa email dan kata sandi.");
             return;
           }
-          navigate("/kegiatan");
+          navigate(safeNext(params.get("next")) ?? "/kegiatan");
         }}
       >
         <label>

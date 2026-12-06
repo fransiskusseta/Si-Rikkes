@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { installSessionGate } from "./sessionGate";
 
 export function publishableKeyProblem(key: string | undefined): string | null {
   if (!key) return "VITE_SUPABASE_PUBLISHABLE_KEY belum diisi.";
@@ -24,7 +25,7 @@ export function configError(): string | null {
 
 function makeClient(): SupabaseClient | null {
   if (configError()) return null;
-  return createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, {
+  const client = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -32,6 +33,8 @@ function makeClient(): SupabaseClient | null {
       flowType: "pkce",
     },
   });
+  installSessionGate(client.auth);
+  return client;
 }
 
 export const supabase = makeClient();

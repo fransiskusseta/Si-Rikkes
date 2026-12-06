@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { authToken, errorText } from "./lib/api";
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { AggregatePage } from "./pages/AggregatePage";
 import { CardsPage } from "./pages/CardsPage";
@@ -12,6 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ParticipantsPage } from "./pages/ParticipantsPage";
 import { PrintPage } from "./pages/PrintPage";
 import { StaffPage } from "./pages/StaffPage";
+import { authGate, isSessionFailure } from "./lib/sessionGate";
 import { supabase } from "./lib/supabase";
 
 export interface Membership {
@@ -55,18 +57,35 @@ function NotFound() {
 }
 
 function RequireAuth() {
+  const location = useLocation();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
     if (!supabase) {
       setSession(null);
       return;
     }
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => data.subscription.unsubscribe();
+    let active = true;
+    let opened = false;
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if (!active) return;
+      if (!opened) {
+        if (event !== "INITIAL_SESSION") return;
+        opened = true;
+        setSession(next);
+        return;
+      }
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
+        setSession(next);
+      }
+    });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
-  if (session === undefined) return <p className="card">Memeriksa sesi…</p>;
-  if (!session) return <Navigate to="/" replace />;
+  const gate = authGate(session, `${location.pathname}${location.search}`);
+  if (gate.status === "loading") return <p className="card">Memeriksa sesi…</p>;
+  if (gate.status === "anonymous") return <Navigate to={gate.loginTo} replace />;
   return <Outlet />;
 }
 
@@ -76,24 +95,41 @@ function EventShell() {
   const [eventName, setEventName] = useState("");
   const [membership, setMembership] = useState<Membership | null>(null);
   const [missing, setMissing] = useState(false);
+  const [sessionNote, setSessionNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabase || !eventId) return;
     let cancelled = false;
     (async () => {
-      const { data: userData } = await supabase.auth.getUser();
+      const token = await authToken();
+      if (cancelled) return;
+      if (!token) {
+        if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
+        return;
+      }
+      const { data: userData } = await supabase.auth.getUser(token);
       const userId = userData.user?.id;
+      if (!userId) {
+        if (!cancelled) setSessionNote("Sesi berakhir, silakan masuk lagi.");
+        return;
+      }
       const [eventResult, memberResult] = await Promise.all([
-        supabase.from("events").select("name").eq("id", eventId).maybeSingle(),
+        supabase.from("events").select("name").eq("id", eventId).setHeader("Authorization", `Bearer ${token}`).maybeSingle(),
         supabase
           .from("event_memberships")
           .select("role, event_stations(code)")
           .eq("event_id", eventId)
-          .eq("user_id", userId ?? "")
+          .eq("user_id", userId)
           .eq("status", "active")
+          .setHeader("Authorization", `Bearer ${token}`)
           .maybeSingle(),
       ]);
       if (cancelled) return;
+      const failure = [eventResult.error, memberResult.error].find((item) => item && isSessionFailure(item));
+      if (failure) {
+        setSessionNote(errorText(failure));
+        return;
+      }
       if (!memberResult.data) {
         setMissing(true);
         return;
@@ -108,6 +144,7 @@ function EventShell() {
     };
   }, [eventId]);
 
+  if (sessionNote) return <p className="card" role="alert">{sessionNote}</p>;
   if (missing) return <p className="card">Anda tidak punya akses ke kegiatan ini.</p>;
   if (!membership || !eventId) return <p className="card">Memuat kegiatan…</p>;
 
