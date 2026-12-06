@@ -358,6 +358,8 @@ function edgeExams(no: string, classSort: number, seq: number): Record<StationCo
           findings: [
             { code: "serumen_sumbatan", side: "kanan", detail: null },
             { code: "hipertrofi_tonsil", side: "tenggorok", detail: "derajat tidak dinilai formal" },
+            { code: "tonsil_t2", side: "kanan", detail: null },
+            { code: "tonsil_t4", side: "kiri", detail: null },
           ],
         },
       },

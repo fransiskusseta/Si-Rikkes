@@ -70,6 +70,8 @@ describe("bulk A4 print", () => {
     const many = pages.filter((pageText) => pageText.includes("K2-01")).join("\n");
     expect(many).toContain("Siswa Sintetik Banyak Temuan");
     expect(many).toContain("dmft (gigi susu): d=2 m=1 f=0 jumlah=3");
+    expect(many).toContain("Tonsil kanan: T2 (25–50% orofaring)");
+    expect(many).toContain("Tonsil kiri: T4 (>75% orofaring)");
     expect(many).toContain("BMI:");
     expect(many).toContain(STATUS_GIZI_HEADING);
     expect(many).toMatch(/Gizi (buruk|kurang|baik|lebih)|Obesitas/);

@@ -6,7 +6,26 @@ import { SaveNotice } from "../components/SaveNotice";
 import { authToken, errorText, newMutationId, rpc, type RpcResult, type SaveState } from "../lib/api";
 import { examEntryTarget, installedGate, isSessionFailure, loginPath, useClearOnSignOut, viewEpoch, whenAccessToken } from "../lib/sessionGate";
 import type { DentalFinding, Hygiene } from "../lib/clinical/odontogram";
-import { anthropometryView, KELAINAN_OPTION_LABEL, NORMAL_OPTION_LABEL, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
+import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
+import { chartRows } from "../lib/clinical/fdi";
+import {
+  deriveSimple,
+  deriveTht,
+  EAR_CHIPS,
+  hearingPayload,
+  NOSE_CHIPS,
+  suggestAnjuran,
+  thtFindings,
+  thtSummary,
+  type Choice,
+  type HearingChoice,
+  type HearingEar,
+  type ThtState,
+  type TonsilGrade,
+  tonsilGradeFromCode,
+} from "../lib/clinical/tapExam";
+import { TonsilGrades } from "../components/TonsilGrade";
+import { FINDING_LABEL } from "../lib/report/labels";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 import { supabase } from "../lib/supabase";
 
@@ -245,6 +264,33 @@ export function ExamPage() {
     setDetail(undefined);
   }
 
+  async function persistChain(steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) {
+    if (!exam) return;
+    const studentAtStart = participantId;
+    setSave("saving");
+    let version = exam.version;
+    for (const step of steps) {
+      const result = await step(version);
+      if (studentAtStart !== currentStudent.current) {
+        setSave("stale");
+        return;
+      }
+      if (result.error || result.data?.ok !== true) {
+        setSave("error");
+        setDetail(errorText(result.error ?? { message: "Server tidak mengonfirmasi simpanan." }));
+        return;
+      }
+      if (typeof result.data.version === "number") version = result.data.version;
+    }
+    await load();
+    if (studentAtStart !== currentStudent.current) {
+      setSave("stale");
+      return;
+    }
+    setSave("saved");
+    setDetail(undefined);
+  }
+
   if (wrongStation) return <Navigate to={wrongStation} replace />;
 
   if (!accepted) {
@@ -290,7 +336,7 @@ export function ExamPage() {
         <p>Pos {station}. Status: <strong>{exam.status}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
         <SaveNotice state={save} detail={detail} />
       </div>
-      {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(payload) => commit(participantId, payload)} />}
+      {station === "umum" && <GeneralForm exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(steps) => void persistChain(steps)} />}
       {station === "gigi" && (
         <Odontogram
           teeth={exam.teeth}
@@ -366,8 +412,15 @@ export function ExamPage() {
           }}
         />
       )}
-      {station === "tht" && <EntForm exam={exam} readOnly={readOnly} onSave={(payload) => commit(participantId, payload)} />}
-      {station === "mata" && <EyeForm exam={exam} readOnly={readOnly} onSave={(payload) => commit(participantId, payload)} />}
+      {station === "gigi" && (
+        <GigiStatus
+          exam={exam}
+          readOnly={readOnly}
+          onSave={(steps) => void persistChain(steps)}
+        />
+      )}
+      {station === "tht" && <EntForm exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
+      {station === "mata" && <EyeForm exam={exam} readOnly={readOnly} onSave={(steps) => void persistChain(steps)} />}
       <Workflow exam={exam} readOnly={readOnly} canVerify={membership.role === "verifikator" || membership.role === "admin"} onSave={(payload) => commit(participantId, payload)} />
     </div>
   );
@@ -380,12 +433,15 @@ function GeneralForm(props: {
   sex: string | null;
   birthDate: string | null;
   eventDate: string | null;
-  onSave: (result: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) => void;
+  onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
   const [weight, setWeight] = useState(props.exam.general?.weight_kg?.toString() ?? "");
   const [height, setHeight] = useState(props.exam.general?.height_cm?.toString() ?? "");
   const [complaint, setComplaint] = useState(props.exam.general?.complaint ?? "");
+  const [keluhanChoice, setKeluhanChoice] = useState<Choice>(props.exam.general?.complaint ? (props.exam.general.complaint === "Tidak ada keluhan" ? "normal" : "abnormal") : "unset");
   const [physical, setPhysical] = useState(props.exam.general?.physical_findings ?? "");
+  const [fisikChoice, setFisikChoice] = useState<Choice>(props.exam.general?.physical_findings ? (props.exam.general.physical_findings === "Tidak ada kelainan" ? "normal" : "abnormal") : "unset");
+  const [umumGaps, setUmumGaps] = useState<string[]>([]);
   const [other, setOther] = useState(props.exam.general?.other_findings ?? "");
   const check = validateAnthropometry(weight === "" ? null : Number(weight), height === "" ? null : Number(height));
   const saved = props.exam.general;
@@ -409,17 +465,42 @@ function GeneralForm(props: {
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
-      if (!check.ok) return;
-      props.onSave(rpc("save_general", {
-        p_examination_id: props.exam.id,
-        p_expected_version: props.exam.version,
-        p_mutation_id: newMutationId(),
-        p_weight: weight === "" ? null : Number(weight),
-        p_height: height === "" ? null : Number(height),
-        p_complaint: complaint,
-        p_physical: physical,
-        p_other: other,
-      }));
+      const derived = deriveSimple({
+        sections: [
+          { name: "Berat", choice: weight.trim() && check.ok ? "normal" : "unset" },
+          { name: "Tinggi", choice: height.trim() && check.ok ? "normal" : "unset" },
+          { name: "Keluhan", choice: keluhanChoice === "abnormal" && !complaint.trim() ? "unset" : keluhanChoice },
+          { name: "Pemeriksaan fisik", choice: fisikChoice === "abnormal" && !physical.trim() ? "unset" : fisikChoice },
+        ],
+        abnormal: false,
+      });
+      if (!check.ok || derived.outcome == null) {
+        setUmumGaps(derived.empty);
+        return;
+      }
+      setUmumGaps([]);
+      props.onSave([
+        (version) => rpc("save_general", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_weight: weight === "" ? null : Number(weight),
+          p_height: height === "" ? null : Number(height),
+          p_complaint: complaint,
+          p_physical: physical,
+          p_other: other,
+        }),
+        (version) => rpc("set_exam_workflow", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_status: "selesai",
+          p_outcome: derived.outcome,
+          p_recommendation: derived.outcome === "normal" ? "Tidak perlu tindak lanjut" : "Perlu evaluasi sesuai temuan",
+          p_not_done_reason: null,
+          p_normal_explicit: derived.outcome === "normal",
+        }),
+      ]);
     }}>
       <h3>Umum</h3>
       <label>Berat (kg)<input inputMode="decimal" value={weight} disabled={props.readOnly} onChange={(event) => setWeight(event.target.value)} /></label>
@@ -429,114 +510,261 @@ function GeneralForm(props: {
       <p><strong>{STATUS_GIZI_HEADING}</strong><br />{view.statusText}</p>
       {check.errors.map((item) => <p key={item} className="danger">{item}</p>)}
       {props.warnings.map((item) => <p key={item} className="warn">{item}</p>)}
-      <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>
-      <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>
-      <label>Temuan lain<textarea value={other} disabled={props.readOnly} onChange={(event) => setOther(event.target.value)} /></label>
-      <button type="submit" disabled={props.readOnly || !check.ok}>Simpan umum</button>
+      <h4>Keluhan</h4>
+      <div className="tap-pair">
+        <button type="button" className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint("Tidak ada keluhan"); }}>Normal</button>
+        <button type="button" className={keluhanChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("abnormal"); setComplaint((current) => current === "Tidak ada keluhan" ? "" : current); }}>Ada kelainan</button>
+      </div>
+      {keluhanChoice === "abnormal" && <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>}
+      <h4>Pemeriksaan fisik</h4>
+      <div className="tap-pair">
+        <button type="button" className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical("Tidak ada kelainan"); }}>Normal</button>
+        <button type="button" className={fisikChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("abnormal"); setPhysical((current) => current === "Tidak ada kelainan" ? "" : current); }}>Ada kelainan</button>
+      </div>
+      {fisikChoice === "abnormal" && <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>}
+      <label>Catatan<textarea value={other} disabled={props.readOnly} onChange={(event) => setOther(event.target.value)} /></label>
+      {umumGaps.length > 0 && <p role="alert">Masih kosong: {umumGaps.join(", ")}.</p>}
+      <button type="submit" disabled={props.readOnly || !check.ok}>Simpan</button>
     </form>
   );
+}
+
+function choiceFromSide(findings: { code: string; side: string }[], side: "kanan" | "kiri", codes: string[], completed: boolean): Choice {
+  if (findings.some((item) => codes.includes(item.code) && (item.side === side || item.side === "bilateral"))) return "abnormal";
+  if (completed) return "normal";
+  return "unset";
 }
 
 function EntForm(props: {
   exam: ExamBundle;
   readOnly: boolean;
-  onSave: (result: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) => void;
+  onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
-  const [performed, setPerformed] = useState(Boolean(props.exam.ent?.hearing_performed));
-  const [method, setMethod] = useState(props.exam.ent?.hearing_method ?? "");
-  const [right, setRight] = useState(props.exam.ent?.hearing_right ?? "");
-  const [left, setLeft] = useState(props.exam.ent?.hearing_left ?? "");
-  const [impression, setImpression] = useState(props.exam.ent?.hearing_impression ?? "tidak_dilakukan");
+  const completed = props.exam.status === "selesai";
+  const earCodes = [...EAR_CHIPS.map((item) => item.code), "kelainan_liang", "kelainan_membran"];
+  const initialTonsil = (side: "kanan" | "kiri"): TonsilGrade | null => {
+    const found = props.exam.entFindings.find((item) => item.side === side && tonsilGradeFromCode(item.code) != null);
+    return found ? tonsilGradeFromCode(found.code) : null;
+  };
+  const methodRaw = props.exam.ent?.hearing_method ?? "";
+  const methodKind: ThtState["method"] = methodRaw === "tes bisik" || methodRaw === "garpu tala" ? methodRaw : methodRaw ? "lainnya" : "";
+  const [ear, setEar] = useState<{ kanan: Choice; kiri: Choice }>({
+    kanan: choiceFromSide(props.exam.entFindings, "kanan", earCodes, completed && props.exam.outcome === "normal"),
+    kiri: choiceFromSide(props.exam.entFindings, "kiri", earCodes, completed && props.exam.outcome === "normal"),
+  });
+  const [earFindings, setEarFindings] = useState(props.exam.entFindings.filter((item) => earCodes.includes(item.code) && (item.side === "kanan" || item.side === "kiri")).map((item) => ({ code: item.code, side: item.side as "kanan" | "kiri" })));
+  const [hearing, setHearing] = useState<HearingChoice>(props.exam.ent ? (props.exam.ent.hearing_performed ? "ya" : "tidak") : "unset");
+  const [method, setMethod] = useState<ThtState["method"]>(methodKind);
+  const [methodNote, setMethodNote] = useState(methodRaw.startsWith("lainnya:") ? methodRaw.slice("lainnya:".length).trim() : methodKind === "lainnya" ? methodRaw : "");
+  const hearSide = (value: string | null): HearingEar => value === "normal" || value === "curiga_gangguan" ? value : "unset";
+  const [hear, setHear] = useState<{ kanan: HearingEar; kiri: HearingEar }>({
+    kanan: hearSide(props.exam.ent?.hearing_right ?? null),
+    kiri: hearSide(props.exam.ent?.hearing_left ?? null),
+  });
+  const [nose, setNose] = useState<Choice>(props.exam.entFindings.some((item) => item.side === "hidung") ? "abnormal" : completed && props.exam.outcome === "normal" ? "normal" : "unset");
+  const [noseFindings, setNoseFindings] = useState(props.exam.entFindings.filter((item) => item.side === "hidung").map((item) => item.code));
+  const [tonsil, setTonsil] = useState<{ kanan: TonsilGrade | null; kiri: TonsilGrade | null }>({ kanan: initialTonsil("kanan"), kiri: initialTonsil("kiri") });
+  const [throatFindings, setThroatFindings] = useState(props.exam.entFindings.filter((item) => item.code === "faringitis" || (item.code === "lainnya" && item.side === "tenggorok")).map((item) => item.code));
   const [notes, setNotes] = useState(props.exam.ent?.notes ?? "");
-  const [findings, setFindings] = useState(props.exam.entFindings.map((finding) => `${finding.code}|${finding.side}`));
-  const options = ["serumen|kanan", "serumen_sumbatan|kanan", "serumen_sumbatan|kiri", "kelainan_hidung|hidung", "hipertrofi_tonsil|tenggorok", "visualisasi_tidak_memungkinkan|kanan", "visualisasi_tidak_memungkinkan|kiri"];
+  const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
+  const [anjuranEdited, setAnjuranEdited] = useState(Boolean(props.exam.recommendation));
+  const [gaps, setGaps] = useState<string[]>([]);
+  const state: ThtState = { ear, earFindings, hearing, method, methodNote, hear, nose, noseFindings, tonsil, throatFindings };
+  const summary = thtSummary(state);
+  const suggested = suggestAnjuran(state);
+  const shownAnjuran = anjuranEdited ? anjuran : suggested || anjuran;
+
+  function toggleEar(side: "kanan" | "kiri", code: string) {
+    setEarFindings((current) => current.some((item) => item.code === code && item.side === side)
+      ? current.filter((item) => !(item.code === code && item.side === side))
+      : [...current, { code, side }]);
+  }
+
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
-      props.onSave(rpc("upsert_ent", {
-        p_examination_id: props.exam.id,
-        p_expected_version: props.exam.version,
-        p_mutation_id: newMutationId(),
-        p_payload: {
-          hearing_performed: performed,
-          hearing_method: performed ? method : null,
-          hearing_right: performed ? right : null,
-          hearing_left: performed ? left : null,
-          hearing_impression: performed ? impression : "tidak_dilakukan",
-          notes,
-          findings: findings.map((item) => {
-            const [code, side] = item.split("|");
-            return { code, side, detail: null };
-          }),
-        },
-      }));
+      const derived = deriveTht(state);
+      if (derived.outcome == null) {
+        setGaps(derived.empty);
+        return;
+      }
+      const hearingRow = hearingPayload(state);
+      if (!hearingRow) {
+        setGaps(derived.empty.length ? derived.empty : ["Pendengaran"]);
+        return;
+      }
+      setGaps([]);
+      props.onSave([
+        (version) => rpc("upsert_ent", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_payload: {
+            ...hearingRow,
+            notes,
+            findings: thtFindings(state).map((item) => ({ ...item, detail: null })),
+          },
+        }),
+        (version) => rpc("set_exam_workflow", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_status: "selesai",
+          p_outcome: derived.outcome,
+          p_recommendation: shownAnjuran || null,
+          p_not_done_reason: null,
+          p_normal_explicit: derived.outcome === "normal",
+        }),
+      ]);
     }}>
       <h3>THT</h3>
-      <label><input type="checkbox" checked={performed} disabled={props.readOnly} onChange={(event) => { setPerformed(event.target.checked); if (!event.target.checked) setImpression("tidak_dilakukan"); }} /> Pemeriksaan pendengaran dilakukan</label>
-      {performed && (
-        <>
-          <label>Metode<input value={method} disabled={props.readOnly} onChange={(event) => setMethod(event.target.value)} /></label>
-          <label>Kanan<input value={right} disabled={props.readOnly} onChange={(event) => setRight(event.target.value)} /></label>
-          <label>Kiri<input value={left} disabled={props.readOnly} onChange={(event) => setLeft(event.target.value)} /></label>
-          <label>Kesan pendengaran
-            <select value={impression} disabled={props.readOnly} onChange={(event) => setImpression(event.target.value)}>
-              <option value="tidak_dilakukan">Tidak dilakukan</option>
-              <option value="normal">Normal</option>
-              <option value="kelainan">Ada temuan</option>
-            </select>
-          </label>
-        </>
-      )}
-      <div className="chips">
-        {options.map((item) => (
-          <button type="button" key={item} className={findings.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setFindings((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{item}</button>
+      <div className="two-col">
+        {(["kanan", "kiri"] as const).map((side) => (
+          <section key={side}>
+            <h4>Telinga {side}</h4>
+            <div className="tap-pair">
+              <button type="button" className={ear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
+              <button type="button" className={ear[side] === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "abnormal" }))}>Ada kelainan</button>
+            </div>
+            {ear[side] === "abnormal" && (
+              <div className="chips">
+                {EAR_CHIPS.map((item) => (
+                  <button type="button" key={item.code} className={earFindings.some((finding) => finding.code === item.code && finding.side === side) ? "on" : ""} disabled={props.readOnly} onClick={() => toggleEar(side, item.code)}>{item.label}</button>
+                ))}
+              </div>
+            )}
+          </section>
         ))}
       </div>
+      <h4>Pendengaran</h4>
+      <div className="tap-pair">
+        <button type="button" className={hearing === "ya" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("ya")}>Dilakukan</button>
+        <button type="button" className={hearing === "tidak" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("tidak")}>Tidak dilakukan</button>
+      </div>
+      {hearing === "ya" && (
+        <>
+          <div className="chips">
+            {(["tes bisik", "garpu tala", "lainnya"] as const).map((item) => (
+              <button type="button" key={item} className={method === item ? "on" : ""} disabled={props.readOnly} onClick={() => setMethod(item)}>{item}</button>
+            ))}
+          </div>
+          {method === "lainnya" && <label>Metode lain<input value={methodNote} disabled={props.readOnly} onChange={(event) => setMethodNote(event.target.value)} /></label>}
+          <div className="two-col">
+            {(["kanan", "kiri"] as const).map((side) => (
+              <section key={side}>
+                <h4>Hasil {side}</h4>
+                <div className="tap-pair">
+                  <button type="button" className={hear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
+                  <button type="button" className={hear[side] === "curiga_gangguan" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "curiga_gangguan" }))}>Curiga gangguan</button>
+                </div>
+              </section>
+            ))}
+          </div>
+        </>
+      )}
+      <h4>Hidung</h4>
+      <div className="tap-pair">
+        <button type="button" className={nose === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setNose("normal")}>Normal</button>
+        <button type="button" className={nose === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setNose("abnormal")}>Ada kelainan</button>
+      </div>
+      {nose === "abnormal" && (
+        <div className="chips">
+          {NOSE_CHIPS.map((item) => (
+            <button type="button" key={item.code} className={noseFindings.includes(item.code) ? "on" : ""} disabled={props.readOnly} onClick={() => setNoseFindings((current) => current.includes(item.code) ? current.filter((code) => code !== item.code) : [...current, item.code])}>{item.label}</button>
+          ))}
+        </div>
+      )}
+      <h4>Tenggorok</h4>
+      <div className="two-col">
+        <TonsilGrades sideLabel="Tonsil kanan" value={tonsil.kanan} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kanan: grade }))} />
+        <TonsilGrades sideLabel="Tonsil kiri" value={tonsil.kiri} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kiri: grade }))} />
+      </div>
+      {(tonsilAbnormalSide(tonsil.kanan) || tonsilAbnormalSide(tonsil.kiri)) && (
+        <div className="chips">
+          <button type="button" className={throatFindings.includes("faringitis") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("faringitis") ? current.filter((code) => code !== "faringitis") : [...current, "faringitis"])}>Faringitis</button>
+          <button type="button" className={throatFindings.includes("lainnya") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("lainnya") ? current.filter((code) => code !== "lainnya") : [...current, "lainnya"])}>Lainnya</button>
+        </div>
+      )}
       <label>Catatan<textarea value={notes} disabled={props.readOnly} onChange={(event) => setNotes(event.target.value)} /></label>
-      <button type="submit" disabled={props.readOnly}>Simpan THT</button>
+      {summary && <p>{summary}</p>}
+      {gaps.length > 0 && <p role="alert">Masih kosong: {gaps.join(", ")}.</p>}
+      <label>Anjuran<textarea value={shownAnjuran} disabled={props.readOnly} onChange={(event) => { setAnjuranEdited(true); setAnjuran(event.target.value); }} /></label>
+      <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );
+}
+
+function tonsilAbnormalSide(grade: TonsilGrade | null): boolean {
+  return grade === 3 || grade === 4;
 }
 
 function EyeForm(props: {
   exam: ExamBundle;
   readOnly: boolean;
-  onSave: (result: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) => void;
+  onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
   const [od, setOd] = useState(props.exam.eye?.visus_od ?? "");
   const [os, setOs] = useState(props.exam.eye?.visus_os ?? "");
   const [method, setMethod] = useState(props.exam.eye?.method ?? "Snellen");
   const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
   const [findings, setFindings] = useState(props.exam.eyeFindings.map((finding) => `${finding.code}|${finding.side}`));
+  const [mataChoice, setMataChoice] = useState<Choice>(props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset");
+  const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
   const osOk = os === "" || isValidVisus(os);
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
       if (!odOk || !osOk) return;
-      props.onSave(rpc("upsert_eye", {
-        p_examination_id: props.exam.id,
-        p_expected_version: props.exam.version,
-        p_mutation_id: newMutationId(),
-        p_payload: {
-          method,
-          distance_m: 6,
-          correction,
-          visus_od: od || null,
-          visus_os: os || null,
-          refraction_performed: false,
-          notes: "Tidak ada program pembagian kacamata.",
-          findings: findings.map((item) => {
-            const [code, side] = item.split("|");
-            return { code, side, detail: null };
-          }),
-        },
-      }));
+      const derived = deriveSimple({
+        sections: [
+          { name: "Visus kanan", choice: od.trim() && odOk ? "normal" : "unset" },
+          { name: "Visus kiri", choice: os.trim() && osOk ? "normal" : "unset" },
+          { name: "Mata", choice: mataChoice === "abnormal" && findings.length === 0 ? "unset" : mataChoice },
+        ],
+        abnormal: findings.length > 0,
+      });
+      if (derived.outcome == null) {
+        setMataGaps(derived.empty);
+        return;
+      }
+      setMataGaps([]);
+      props.onSave([
+        (version) => rpc("upsert_eye", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_payload: {
+            method,
+            distance_m: 6,
+            correction,
+            visus_od: od || null,
+            visus_os: os || null,
+            refraction_performed: false,
+            notes: "Tidak ada program pembagian kacamata.",
+            findings: findings.map((item) => {
+              const [code, side] = item.split("|");
+              return { code, side, detail: null };
+            }),
+          },
+        }),
+        (version) => rpc("set_exam_workflow", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_status: "selesai",
+          p_outcome: derived.outcome,
+          p_recommendation: derived.outcome === "kelainan" ? "Rujuk untuk pemeriksaan mata" : "Tidak perlu tindak lanjut",
+          p_not_done_reason: null,
+          p_normal_explicit: derived.outcome === "normal",
+        }),
+      ]);
     }}>
       <h3>Mata</h3>
-      <p>Visus OD dan OS terpisah. Tidak ada fitur pembagian kacamata.</p>
-      <label>Visus OD<input value={od} disabled={props.readOnly} onChange={(event) => setOd(event.target.value)} placeholder="6/6" /></label>
-      <label>Visus OS<input value={os} disabled={props.readOnly} onChange={(event) => setOs(event.target.value)} placeholder="6/6" /></label>
+      <div className="two-col">
+        <label>Visus kanan (OD)<input value={od} disabled={props.readOnly} onChange={(event) => setOd(event.target.value)} placeholder="6/6" /></label>
+        <label>Visus kiri (OS)<input value={os} disabled={props.readOnly} onChange={(event) => setOs(event.target.value)} placeholder="6/6" /></label>
+      </div>
       {!odOk && <p className="danger">Visus OD tidak dikenali.</p>}
       {!osOk && <p className="danger">Visus OS tidak dikenali.</p>}
       <label>Metode<input value={method} disabled={props.readOnly} onChange={(event) => setMethod(event.target.value)} /></label>
@@ -546,12 +774,89 @@ function EyeForm(props: {
           <option value="dengan_koreksi">Dengan koreksi</option>
         </select>
       </label>
-      <div className="chips">
-        {["penurunan_visus|OD", "penurunan_visus|OS", "penurunan_visus|bilateral", "dugaan_refraksi|bilateral", "strabismus|bilateral"].map((item) => (
-          <button type="button" key={item} className={findings.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setFindings((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{item}</button>
-        ))}
+      <h4>Mata selain visus</h4>
+      <div className="tap-pair">
+        <button type="button" className={mataChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setMataChoice("normal"); setFindings([]); }}>Normal</button>
+        <button type="button" className={mataChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setMataChoice("abnormal")}>Ada kelainan</button>
       </div>
-      <button type="submit" disabled={props.readOnly || !odOk || !osOk}>Simpan mata</button>
+      {mataChoice === "abnormal" && (
+        <div className="chips">
+          {[
+            ["penurunan_visus|OD", "Penurunan visus kanan"],
+            ["penurunan_visus|OS", "Penurunan visus kiri"],
+            ["dugaan_refraksi|bilateral", "Dugaan refraksi"],
+            ["strabismus|bilateral", "Strabismus"],
+          ].map(([item, label]) => (
+            <button type="button" key={item} className={findings.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setFindings((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{label}</button>
+          ))}
+        </div>
+      )}
+      {mataGaps.length > 0 && <p role="alert">Masih kosong: {mataGaps.join(", ")}.</p>}
+      <p>{findings.length ? findings.map((item) => item.replace("|", " ")).join("; ") : mataChoice === "normal" ? "Mata: normal" : ""}</p>
+      <button type="submit" disabled={props.readOnly || !odOk || !osOk}>Simpan</button>
+    </form>
+  );
+}
+
+function GigiStatus(props: {
+  exam: ExamBundle;
+  readOnly: boolean;
+  onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
+}) {
+  const blocking = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik");
+  const [choice, setChoice] = useState<Choice>(blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset");
+  const [gaps, setGaps] = useState<string[]>([]);
+  const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
+  const summary = blocking.map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
+  return (
+    <form className="card" onSubmit={(event) => {
+      event.preventDefault();
+      if (choice === "normal" && blocking.length > 0) {
+        setGaps(["Masih ada temuan gigi"]);
+        return;
+      }
+      const derived = deriveSimple({
+        sections: [{ name: "Gigi dan mulut", choice: choice === "abnormal" && blocking.length === 0 ? "unset" : choice }],
+        abnormal: blocking.length > 0,
+      });
+      if (derived.outcome == null) {
+        setGaps(derived.empty);
+        return;
+      }
+      setGaps([]);
+      const chart = chartRows("permanen");
+      const fdis = props.exam.teeth.length > 0 ? props.exam.teeth.map((tooth) => tooth.fdi) : [...chart.upper.flat(), ...chart.lower.flat()];
+      const recommendation = derived.outcome === "kelainan" ? (anjuran || "Rujuk untuk perawatan gigi") : "Tidak perlu tindak lanjut";
+      const steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>> = [];
+      if (derived.outcome === "normal" && !props.exam.meta?.explicit_normal_recorded) {
+        steps.push((version) => rpc("record_explicit_normal", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_fdis: fdis,
+        }));
+      }
+      steps.push((version) => rpc("set_exam_workflow", {
+        p_examination_id: props.exam.id,
+        p_expected_version: version,
+        p_mutation_id: newMutationId(),
+        p_status: "selesai",
+        p_outcome: derived.outcome,
+        p_recommendation: recommendation,
+        p_not_done_reason: null,
+        p_normal_explicit: derived.outcome === "normal",
+      }));
+      props.onSave(steps);
+    }}>
+      <h3>Gigi dan mulut</h3>
+      <div className="tap-pair">
+        <button type="button" className={choice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setChoice("normal")}>Tidak ada temuan gigi/mulut</button>
+        <button type="button" className={choice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setChoice("abnormal")}>Ada kelainan</button>
+      </div>
+      {summary && <p>{summary}</p>}
+      {gaps.length > 0 && <p role="alert">Masih kosong: {gaps.join(", ")}.</p>}
+      <label>Anjuran<textarea value={anjuran} disabled={props.readOnly} onChange={(event) => setAnjuran(event.target.value)} /></label>
+      <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );
 }
@@ -562,33 +867,12 @@ function Workflow(props: {
   canVerify: boolean;
   onSave: (result: Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>) => void;
 }) {
-  const [outcome, setOutcome] = useState(props.exam.status === "selesai" ? props.exam.outcome : "");
-  const [recommendation, setRecommendation] = useState(props.exam.recommendation ?? "");
   const [reason, setReason] = useState(props.exam.not_done_reason ?? "");
   return (
     <div className="card">
       <h3>Status pos</h3>
-      <label><input type="radio" name="outcome" checked={outcome === "normal"} disabled={props.readOnly} onChange={() => setOutcome("normal")} /> {NORMAL_OPTION_LABEL}</label>
-      <label><input type="radio" name="outcome" checked={outcome === "kelainan"} disabled={props.readOnly} onChange={() => setOutcome("kelainan")} /> {KELAINAN_OPTION_LABEL}</label>
-      <label>Anjuran
-        <select value={recommendation} disabled={props.readOnly} onChange={(event) => setRecommendation(event.target.value)}>
-          <option value="">Pilih</option>
-          <option value="tidak_perlu_tindak_lanjut">Tidak perlu tindak lanjut</option>
-          <option value="kontrol_rutin">Kontrol rutin</option>
-          <option value="rujukan">Rujukan</option>
-          <option value="segera">Segera</option>
-        </select>
-      </label>
-      <button type="button" disabled={props.readOnly || (outcome !== "normal" && outcome !== "kelainan")} onClick={() => props.onSave(rpc("set_exam_workflow", {
-        p_examination_id: props.exam.id,
-        p_expected_version: props.exam.version,
-        p_mutation_id: newMutationId(),
-        p_status: "selesai",
-        p_outcome: outcome,
-        p_recommendation: recommendation,
-        p_not_done_reason: null,
-        p_normal_explicit: outcome === "normal",
-      }))}>Tandai selesai</button>
+      <p>Status: <strong>{props.exam.status === "selesai" ? (props.exam.outcome === "normal" ? "Normal" : props.exam.outcome === "kelainan" ? "Ada kelainan" : props.exam.outcome) : props.exam.status === "tidak_dilakukan" ? "Tidak dilakukan" : "Belum selesai"}</strong></p>
+      {props.exam.recommendation && <p>Anjuran tersimpan: {props.exam.recommendation}</p>}
       <label>Alasan tidak dilakukan<textarea value={reason} disabled={props.readOnly} onChange={(event) => setReason(event.target.value)} /></label>
       <button type="button" disabled={props.readOnly || reason.trim().length < 3} onClick={() => props.onSave(rpc("set_exam_workflow", {
         p_examination_id: props.exam.id,

@@ -55,13 +55,20 @@ export const LESION_LABEL: Record<string, string> = {
 
 export const ENT_LABEL: Record<string, string> = {
   serumen: "Serumen",
-  serumen_sumbatan: "Serumen menyumbat",
+  serumen_sumbatan: "Serumen obsturan",
   kelainan_liang: "Kelainan liang telinga",
-  kelainan_membran: "Kelainan membran timpani",
-  gangguan_pendengaran: "Keluhan atau gangguan pendengaran",
-  visualisasi_tidak_memungkinkan: "Visualisasi tidak memungkinkan",
+  kelainan_membran: "Membran timpani tidak intak",
+  membran_sekret: "Membran timpani tidak intak / ada sekret",
+  otitis_eksterna: "Otitis eksterna",
+  gangguan_pendengaran: "Keluhan gangguan pendengaran",
+  visualisasi_tidak_memungkinkan: "Liang telinga tidak dapat divisualisasi",
   kelainan_hidung: "Kelainan hidung",
+  rinore: "Rinore",
+  deviasi_septum: "Deviasi septum",
+  konka_hipertrofi: "Konka hipertrofi",
+  polip: "Polip",
   hipertrofi_tonsil: "Tonsil membesar",
+  faringitis: "Faringitis",
   lainnya: "Temuan lain",
 };
 

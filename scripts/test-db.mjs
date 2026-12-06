@@ -27,6 +27,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206120000_functions.sql");
   psqlFile("supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql");
   psqlFile("supabase/migrations/20261206140000_bmi_for_age_status.sql");
+  psqlFile("supabase/migrations/20261206150000_ent_tap_findings.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -741,6 +742,22 @@ await check("WHO BMI-for-age trigger matches the LMS formula and skips a missing
   assert(String(row.young.nutrition_reason).includes("61"), JSON.stringify(row.young));
 });
 
+await check("new THT codes are accepted and old tonsil rows still fit", async () => {
+  const row = await withClient((client) => client.query(
+    `select public.ent_finding_ok('tonsil_t3','kanan') as t3,
+            public.ent_finding_ok('tonsil_t4','kiri') as t4,
+            public.ent_finding_ok('tonsil_t2','tenggorok') as t2_old_side,
+            public.ent_finding_ok('hipertrofi_tonsil','tenggorok') as old_tonsil,
+            public.ent_finding_ok('serumen_sumbatan','kanan') as serumen,
+            public.ent_finding_ok('otitis_eksterna','kiri') as otitis,
+            public.ent_finding_ok('rinore','hidung') as rinore`,
+  ));
+  const flags = row.rows[0];
+  assert(flags.t3 === true && flags.t4 === true && flags.old_tonsil === true, JSON.stringify(flags));
+  assert(flags.t2_old_side === false, JSON.stringify(flags));
+  assert(flags.serumen === true && flags.otitis === true && flags.rinore === true, JSON.stringify(flags));
+});
+
 await check("other-event admin cannot be used to read this event's dashboard", async () => {
   await expectError(
     () => asRole("authenticated", admin2, (client) => client.query("select public.dashboard_aggregate($1::uuid)", [ids.event])),
@@ -782,6 +799,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206120000_functions.sql",
     "supabase/migrations/20261206130000_harden_trigger_fn_and_search_path.sql",
     "supabase/migrations/20261206140000_bmi_for_age_status.sql",
+    "supabase/migrations/20261206150000_ent_tap_findings.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

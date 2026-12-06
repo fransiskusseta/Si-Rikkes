@@ -1,6 +1,7 @@
 import { sextantLabel, siteLabel, toothLayLabel } from "../clinical/fdi";
 import type { StationCode } from "../clinical/merge";
 import { formatBmi, formatZ, STATUS_GIZI_HEADING } from "../clinical/bmiForAge";
+import { formatHearingSide, formatTonsilReport } from "../clinical/tapExam";
 import { countsAsNormal } from "../clinical/validation";
 import {
   ENT_LABEL,
@@ -235,16 +236,22 @@ function sectionLines(exam: ReportExam): string[] {
       lines.push("Pendengaran: Tidak dilakukan.");
     } else if (hearing.hearingImpression === "normal") {
       lines.push(
-        `Pendengaran (${hearing.hearingMethod}): Normal. Kanan ${hearing.hearingRight}. Kiri ${hearing.hearingLeft}.`,
+        `Pendengaran (${hearing.hearingMethod}): Normal. Kanan ${formatHearingSide(hearing.hearingRight)}. Kiri ${formatHearingSide(hearing.hearingLeft)}.`,
       );
     } else {
       lines.push(
-        `Pendengaran (${hearing.hearingMethod ?? "metode tercatat"}): ada temuan. Kanan ${hearing.hearingRight ?? "-"}. Kiri ${hearing.hearingLeft ?? "-"}.`,
+        `Pendengaran (${hearing.hearingMethod ?? "metode tercatat"}): curiga gangguan. Kanan ${formatHearingSide(hearing.hearingRight)}. Kiri ${formatHearingSide(hearing.hearingLeft)}.`,
       );
     }
     for (const finding of hearing.findings) {
+      const tonsil = formatTonsilReport(finding.side, finding.code);
+      if (tonsil) {
+        lines.push(tonsil);
+        continue;
+      }
       const label = ENT_LABEL[finding.code] ?? finding.code;
-      lines.push(`${label} (${finding.side})${finding.detail ? `: ${finding.detail}` : ""}`);
+      const side = finding.side === "kanan" || finding.side === "kiri" ? finding.side : finding.side;
+      lines.push(`${label} (${side})${finding.detail ? `: ${finding.detail}` : ""}`);
     }
     if (hearing.notes) lines.push(hearing.notes);
     if (hearing.findings.length === 0 && hearing.hearingImpression !== "kelainan") {
