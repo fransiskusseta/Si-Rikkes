@@ -7,8 +7,9 @@
  * m/M = hilang karena karies, bukan tanggal fisiologis dan bukan hilang karena sebab lain.
  * f/F = tambalan tanpa karies aktif.
  * Gigi dengan tambalan dan karies aktif dihitung sekali sebagai d/D, bukan juga f/F.
- * Indeks definitif hanya jika pemeriksaan selesai, protokol lengkap, ada status gigi,
- * dan tidak ada temuan gigi tanpa status. Selain itu: tidak tersedia atau parsial, tanpa angka.
+ * Temuan karies, sisa akar, atau tambalan tetap dihitung walaupun status gigi
+ * adalah belum erupsi, tanggal, atau hilang karena sebab lain.
+ * Indeks definitif jika pemeriksaan selesai, protokol lengkap, dan ada gigi atau temuan gigi.
  */
 
 import { isPrimaryFdi, isValidFdi } from "./fdi";
@@ -343,14 +344,14 @@ export function computeDentalIndex(input: {
   teeth: ToothState[];
   findings: Pick<DentalFinding, "code" | "fdi" | "fillingHasCaries">[];
 }): IndexResult {
-  const toothCount = input.teeth.length;
-  const findingCount = input.findings.length;
-  const orphan = input.findings.some(
-    (f) => f.fdi != null && !input.teeth.some((t) => t.fdi === f.fdi),
-  );
-  const definitive = input.examStatus === "selesai" && input.protocolComplete && toothCount > 0 && !orphan;
+  const presence = new Map<number, string | null>();
+  for (const tooth of input.teeth) presence.set(tooth.fdi, tooth.presence);
+  for (const finding of input.findings) {
+    if (finding.fdi != null && !presence.has(finding.fdi)) presence.set(finding.fdi, null);
+  }
+  const definitive = input.examStatus === "selesai" && input.protocolComplete && presence.size > 0;
   if (!definitive) {
-    if (toothCount === 0 && findingCount === 0) {
+    if (presence.size === 0 && input.findings.length === 0) {
       return blank("tidak_tersedia", "Belum ada pencatatan gigi.");
     }
     return blank("parsial", "Indeks dmft/DMFT tidak dihitung dari odontogram yang belum lengkap.");
@@ -362,21 +363,9 @@ export function computeDentalIndex(input: {
   let D = 0;
   let M = 0;
   let F = 0;
-  for (const tooth of input.teeth) {
-    const primary = isPrimaryFdi(tooth.fdi);
-    if (tooth.presence === "hilang_karies") {
-      if (primary) m += 1;
-      else M += 1;
-      continue;
-    }
-    if (
-      tooth.presence === "hilang_fisiologis" ||
-      tooth.presence === "hilang_lain" ||
-      tooth.presence === "belum_erupsi"
-    ) {
-      continue;
-    }
-    const onTooth = input.findings.filter((finding) => finding.fdi === tooth.fdi);
+  for (const [fdi, toothPresence] of presence) {
+    const primary = isPrimaryFdi(fdi);
+    const onTooth = input.findings.filter((finding) => finding.fdi === fdi);
     const decayed = onTooth.some(isDecayedFinding);
     const filled = onTooth.some(isFilledWithoutCaries);
     if (decayed) {
@@ -385,6 +374,9 @@ export function computeDentalIndex(input: {
     } else if (filled) {
       if (primary) f += 1;
       else F += 1;
+    } else if (toothPresence === "hilang_karies") {
+      if (primary) m += 1;
+      else M += 1;
     }
   }
   return {

@@ -59,7 +59,12 @@ export function DashboardPage() {
       </div>
       <div className="card">
         <h2>Temuan pada peserta yang dinilai</h2>
-        <p className="muted">Penyebut adalah peserta yang posnya berstatus selesai, bukan seluruh yang terdaftar. dmft/DMFT rata-rata hanya dari indeks lengkap ({dash.dental_index.lengkap} lengkap, {dash.dental_index.parsial} parsial).</p>
+        <p className="muted">
+          Penyebut temuan adalah peserta yang posnya berstatus selesai, bukan seluruh yang terdaftar.
+          Rata-rata dmft gigi susu {dash.dental_index.mean_dmft ?? "—"} dari {dash.dental_index.n_dmft ?? "—"} siswa yang punya gigi susu dan indeks lengkap.
+          Rata-rata DMFT gigi tetap {dash.dental_index.mean_dmft_permanent ?? "—"} dari {dash.dental_index.n_dmft_permanent ?? "—"} siswa yang punya gigi tetap dan indeks lengkap.
+          ({dash.dental_index.lengkap} lengkap, {dash.dental_index.parsial} parsial. Siswa tanpa temuan ikut di penyebut.)
+        </p>
         <ul>
           {dash.findings.map((row) => (
             <li key={`${row.station}-${row.code}`}>{row.station} · {clinicalFindingLabel(row.code)}: {row.numerator}/{row.denominator}</li>

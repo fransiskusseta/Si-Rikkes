@@ -38,6 +38,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206230000_list_events_and_print_bundle.sql");
   psqlFile("supabase/migrations/20261206240000_print_bundle_matches_rls.sql");
   psqlFile("supabase/migrations/20261206250000_print_umum_section_choices.sql");
+  psqlFile("supabase/migrations/20261207023000_dmft_by_finding.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -236,6 +237,79 @@ await check("verifier bootstrap counts signed posts and lists unsigned finished 
   assert(verifierDash.ready_to_print === adminDash.ready_to_print, "print-ready count differs");
   const signed = (rows) => rows.map((row) => `${row.code}:${row.disahkan}`).join(",");
   assert(signed(verifierDash.by_station) === signed(adminDash.by_station), signed(verifierDash.by_station));
+});
+
+await check("caries findings count despite tooth status, and dmft is not the permanent mean", async () => {
+  const scored = await withClient(async (client) => {
+    await client.query("begin");
+    try {
+      const exam = (await client.query(
+        `select e.id from public.examinations e
+         join public.participants p on p.id = e.participant_id
+         join public.event_stations s on s.id = e.station_id
+         where p.participant_no = 'K6-01' and s.code = 'gigi' and p.event_id = $1`,
+        [ids.event],
+      )).rows[0];
+      await client.query("alter table public.dental_findings disable trigger dental_finding_presence");
+      await client.query("alter table public.dental_tooth_status disable trigger dental_tooth_presence");
+      await client.query("update public.examinations set status = 'selesai' where id = $1", [exam.id]);
+      await client.query("delete from public.dental_findings where examination_id = $1", [exam.id]);
+      await client.query("delete from public.dental_tooth_status where examination_id = $1", [exam.id]);
+      await client.query(
+        `insert into public.dental_tooth_status (examination_id, fdi, presence) values
+           ($1, 16, 'belum_erupsi'),
+           ($1, 54, 'hilang_fisiologis'),
+           ($1, 11, 'hilang_lain')`,
+        [exam.id],
+      );
+      await client.query(
+        `insert into public.dental_findings (examination_id, finding_code, location_type, fdi, filling_has_caries) values
+           ($1, 'karies', 'gigi', 16, null),
+           ($1, 'sisa_akar', 'gigi', 54, null),
+           ($1, 'tambalan', 'gigi', 11, false)`,
+        [exam.id],
+      );
+      await client.query(
+        `insert into public.dental_exam_meta (examination_id, protocol_complete)
+         values ($1, true)
+         on conflict (examination_id) do update set protocol_complete = true`,
+        [exam.id],
+      );
+      const row = await client.query("select * from public.compute_dental_index($1, true)", [exam.id]);
+      return row.rows[0];
+    } finally {
+      await client.query("rollback");
+    }
+  });
+  assert(scored.index_status === "lengkap", JSON.stringify(scored));
+  assert(scored.perm_d === 1 && scored.perm_f === 1 && scored.perm_total === 2, JSON.stringify(scored));
+  assert(scored.dmft_d === 1 && scored.dmft_total === 1, JSON.stringify(scored));
+  const compared = await withClient(async (client) => {
+    const summary = (await client.query("select private.dental_index_summary($1, false) as index", [ids.event])).rows[0].index;
+    const direct = (await client.query(
+      `select
+         round((avg(dmft_total) filter (where primary_tooth))::numeric, 2) as mean_dmft,
+         count(*) filter (where primary_tooth)::int as n_dmft,
+         round((avg(perm_total) filter (where permanent_tooth))::numeric, 2) as mean_dmft_permanent,
+         count(*) filter (where permanent_tooth)::int as n_dmft_permanent
+       from (
+         select m.dmft_total, m.perm_total,
+           exists (select 1 from public.dental_tooth_status t where t.examination_id = e.id and t.fdi >= 51)
+             or exists (select 1 from public.dental_findings f where f.examination_id = e.id and f.fdi >= 51) as primary_tooth,
+           exists (select 1 from public.dental_tooth_status t where t.examination_id = e.id and t.fdi < 51)
+             or exists (select 1 from public.dental_findings f where f.examination_id = e.id and f.fdi < 51) as permanent_tooth
+         from public.dental_exam_meta m
+         join public.examinations e on e.id = m.examination_id
+         where e.event_id = $1 and m.index_status = 'lengkap'
+       ) rows`,
+      [ids.event],
+    )).rows[0];
+    return { summary, direct };
+  });
+  assert(Number(compared.summary.mean_dmft) === Number(compared.direct.mean_dmft), JSON.stringify(compared));
+  assert(compared.summary.n_dmft === compared.direct.n_dmft, JSON.stringify(compared));
+  assert(Number(compared.summary.mean_dmft_permanent) === Number(compared.direct.mean_dmft_permanent), JSON.stringify(compared));
+  assert(compared.summary.n_dmft_permanent === compared.direct.n_dmft_permanent, JSON.stringify(compared));
 });
 
 await check("event list and print bundle are one call each", async () => {
@@ -1224,6 +1298,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206230000_list_events_and_print_bundle.sql",
     "supabase/migrations/20261206240000_print_bundle_matches_rls.sql",
     "supabase/migrations/20261206250000_print_umum_section_choices.sql",
+    "supabase/migrations/20261207023000_dmft_by_finding.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

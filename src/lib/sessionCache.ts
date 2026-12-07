@@ -21,7 +21,14 @@ export interface EventBootstrap {
     by_class: { name: string; registered: number; complete: number }[];
     by_group: { code: string; registered: number; complete: number }[];
     findings: { station: string; code: string; numerator: number; denominator: number }[];
-    dental_index: { lengkap: number; parsial: number; mean_dmft: number | null; mean_dmft_permanent: number | null };
+    dental_index: {
+      lengkap: number;
+      parsial: number;
+      mean_dmft: number | null;
+      mean_dmft_permanent: number | null;
+      n_dmft?: number;
+      n_dmft_permanent?: number;
+    };
   };
   incomplete: { participant_no: string; full_name: string; class_name: string; missing_stations: string[] }[];
   awaiting_verification?: { participant_id: string; participant_no: string; full_name: string; class_name: string; station: string }[];

@@ -289,6 +289,31 @@ describe("dmft / DMFT", () => {
     expect(result).toMatchObject({ D: 1, F: 0, DMFT: 1, d: 0 });
   });
 
+  it("counts a caries or filling finding even when the tooth status would otherwise skip it", () => {
+    const hidden = computeDentalIndex({
+      examStatus: "selesai",
+      protocolComplete: true,
+      teeth: [
+        { fdi: 16, presence: "belum_erupsi" },
+        { fdi: 54, presence: "hilang_fisiologis" },
+        { fdi: 11, presence: "hilang_lain" },
+      ],
+      findings: [
+        { code: "karies", fdi: 16 },
+        { code: "sisa_akar", fdi: 54 },
+        { code: "tambalan", fdi: 11, fillingHasCaries: false },
+      ],
+    });
+    expect(hidden).toMatchObject({ status: "lengkap", d: 1, D: 1, F: 1, dmft: 1, DMFT: 2 });
+    const orphan = computeDentalIndex({
+      examStatus: "selesai",
+      protocolComplete: true,
+      teeth: [],
+      findings: [{ code: "karies", fdi: 26 }],
+    });
+    expect(orphan).toMatchObject({ status: "lengkap", D: 1, DMFT: 1, d: 0, dmft: 0 });
+  });
+
   it("withholds a definitive index from a partial chart", () => {
     const partial = computeDentalIndex({
       examStatus: "dalam_proses",
