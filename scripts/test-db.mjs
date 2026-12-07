@@ -39,6 +39,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206240000_print_bundle_matches_rls.sql");
   psqlFile("supabase/migrations/20261206250000_print_umum_section_choices.sql");
   psqlFile("supabase/migrations/20261207023000_dmft_by_finding.sql");
+  psqlFile("supabase/migrations/20261207033000_record_prints.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -872,6 +873,62 @@ await check("print and export are role gated", async () => {
     () => asRole("authenticated", gigi, (client) => client.query("select public.record_print($1,$2)", [ids.event, ids.k601])),
     "42501",
   );
+  const batch = await withClient(async (client) => {
+    await client.query("begin");
+    try {
+      await client.query("select set_config('request.jwt.claim.sub', $1, true)", [cetak]);
+      await client.query("select set_config('request.jwt.claim.role', 'authenticated', true)");
+      const beforeJobs = (await client.query("select count(*)::int as n from public.report_print_jobs where event_id = $1", [ids.event])).rows[0].n;
+      const beforeAudit = (await client.query(
+        "select count(*)::int as n from public.audit_events where event_id = $1 and object_type = 'report_print_jobs' and action = 'INSERT'",
+        [ids.event],
+      )).rows[0].n;
+      const mutation = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      const once = (await client.query(
+        "select public.record_prints($1, $2::uuid[], $3::uuid) as result",
+        [ids.event, [ids.k601, ids.k601], mutation],
+      )).rows[0].result;
+      const jobs = (await client.query("select count(*)::int as n from public.report_print_jobs where event_id = $1", [ids.event])).rows[0].n;
+      const audit = (await client.query(
+        "select count(*)::int as n from public.audit_events where event_id = $1 and object_type = 'report_print_jobs' and action = 'INSERT'",
+        [ids.event],
+      )).rows[0].n;
+      const again = (await client.query(
+        "select public.record_prints($1, $2::uuid[], $3::uuid) as result",
+        [ids.event, [ids.k601], mutation],
+      )).rows[0].result;
+      const jobsAfter = (await client.query("select count(*)::int as n from public.report_print_jobs where event_id = $1", [ids.event])).rows[0].n;
+      return { beforeJobs, beforeAudit, once, jobs, audit, again, jobsAfter };
+    } finally {
+      await client.query("rollback");
+    }
+  });
+  assert(batch.once.ok === true && batch.once.idempotent === false && batch.once.count === 1, JSON.stringify(batch.once));
+  assert(batch.jobs === batch.beforeJobs + 1, "batch did not record exactly one student");
+  assert(batch.audit === batch.beforeAudit + 1, "each recorded student needs an audit row");
+  assert(batch.again.idempotent === true && batch.jobsAfter === batch.jobs, JSON.stringify(batch.again));
+  const jobsBeforeReject = await withClient(async (client) => (
+    await client.query("select count(*)::int as n from public.report_print_jobs where event_id = $1", [ids.event])
+  ).rows[0].n);
+  await expectError(
+    () => asRole("authenticated", cetak, (client) => client.query(
+      "select public.record_prints($1, $2::uuid[], $3::uuid)",
+      [ids.event, [ids.k601, ids.k101], "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"],
+    )),
+    "42501",
+    "not_approved",
+  );
+  const jobsAfterReject = await withClient(async (client) => (
+    await client.query("select count(*)::int as n from public.report_print_jobs where event_id = $1", [ids.event])
+  ).rows[0].n);
+  assert(jobsAfterReject === jobsBeforeReject, "a refused batch must not keep any new print row");
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query(
+      "select public.record_prints($1, $2::uuid[], $3::uuid)",
+      [ids.event, [ids.k601], "cccccccc-cccc-4ccc-8ccc-cccccccccccc"],
+    )),
+    "42501",
+  );
   const unverified = await asRole("authenticated", cetak, async (client) => {
     const rows = await client.query(
       `select count(*)::int as n
@@ -1299,6 +1356,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206240000_print_bundle_matches_rls.sql",
     "supabase/migrations/20261206250000_print_umum_section_choices.sql",
     "supabase/migrations/20261207023000_dmft_by_finding.sql",
+    "supabase/migrations/20261207033000_record_prints.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

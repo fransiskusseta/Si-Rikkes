@@ -827,7 +827,7 @@ function EyeForm(props: {
             correction,
             visus_od: od || null,
             visus_os: os || null,
-            notes: "Tidak ada program pembagian kacamata.",
+            notes: "Tidak ada program pembagian kacamata pada kegiatan ini.",
             findings: findings.map((item) => {
               const [code, side] = item.split("|");
               return { code, side, detail: null };

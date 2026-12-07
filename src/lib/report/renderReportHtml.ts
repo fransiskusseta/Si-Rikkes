@@ -51,7 +51,7 @@ export function renderReportsHtml(event: ReportEvent, reports: BuiltReport[]): s
 <style>
   @page { size: A4; margin: 8mm; }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Arial, sans-serif; color: #1a1a1a; font-size: 9.5pt; line-height: 1.28; }
+  body { margin: 0; font-family: Arial, sans-serif; color: #1a1a1a; font-size: 9pt; line-height: 1.2; }
   table.sheet { width: 100%; border-collapse: collapse; page-break-after: always; break-after: page; }
   table.sheet:last-child { page-break-after: auto; break-after: auto; }
   thead { display: table-header-group; }
@@ -61,14 +61,15 @@ export function renderReportsHtml(event: ReportEvent, reports: BuiltReport[]): s
   h1 { margin: 0; font-size: 13pt; }
   .meta, .who { margin: 2px 0 6px; }
   .badge { margin: 0; font-size: 14pt; font-weight: 700; border: 1.5px solid #0f6e56; padding: 4px 8px; align-self: flex-start; }
-  h2 { margin: 6px 0 0; font-size: 10.5pt; }
-  .state { margin: 0 0 2px; font-weight: 700; }
-  ul { margin: 0 0 4px 16px; padding: 0; }
+  h2 { margin: 4px 0 0; font-size: 10pt; }
+  .state { margin: 0 0 1px; font-weight: 700; }
+  ul { margin: 0 0 3px 14px; padding: 0; }
   li { margin: 0; }
-  .disclaimer { margin-top: 6px; font-size: 8pt; color: #333; }
-  .mini-chart { font-size: 7pt; line-height: 1.1; margin: 2px 0; color: #666; }
-  .mini-chart div { display: flex; flex-wrap: wrap; gap: 1px 3px; }
-  .mini-chart .mark { color: #8d1d32; font-weight: 700; }
+  .disclaimer { margin-top: 4px; font-size: 9pt; color: #333; }
+  .mini-chart { font-size: 9pt; line-height: 1.15; margin: 2px 0 3px; color: #1a1a1a; }
+  .mini-chart .arch { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 1px; }
+  .mini-chart .bad { color: #8d1d32; font-weight: 700; }
+  .mini-chart .legend { margin: 1px 0 0; font-size: 9pt; }
 </style>
 </head>
 <body>

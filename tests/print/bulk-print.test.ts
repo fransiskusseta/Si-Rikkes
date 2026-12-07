@@ -67,8 +67,13 @@ describe("bulk A4 print", () => {
     expect(first).toContain("Belum diperiksa");
     expect(first).not.toMatch(/\bNormal\b/);
 
-    const many = pages.filter((pageText) => pageText.includes("K2-01")).join("\n");
+    const k201Pages = pages.filter((pageText) => pageText.includes("K2-01"));
+    expect(k201Pages).toHaveLength(1);
+    const many = k201Pages[0];
     expect(many).toContain("Siswa Sintetik Banyak Temuan");
+    expect(many).toContain("D/d karies");
+    expect(many).not.toContain("Gigi dan mulut (lanjutan)");
+    expect(many.match(/kacamata/gi)?.length).toBe(1);
     expect(many).toContain("dmft (gigi susu): d=2 m=1 f=0 jumlah=3");
     expect(many).toContain("Tonsil kanan: T2 (25–50% orofaring)");
     expect(many).toContain("Tonsil kiri: T4 (>75% orofaring)");

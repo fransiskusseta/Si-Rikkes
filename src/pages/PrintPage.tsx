@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
-import { errorText, rpc } from "../lib/api";
+import { errorText, newMutationId, rpc } from "../lib/api";
 import { buildReports, type ReportExam, type ReportStudent } from "../lib/report/buildReport";
 import { renderReportsHtml } from "../lib/report/renderReportHtml";
-import { supabase } from "../lib/supabase";
 
 export function PrintPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
@@ -13,6 +12,7 @@ export function PrintPage() {
   const [approvedIds, setApprovedIds] = useState<{ id: string; participantNo: string }[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [eventMeta, setEventMeta] = useState<{ name: string; event_date: string; location: string; institution_name: string; school_name: string | null } | null>(null);
 
   useEffect(() => {
@@ -144,17 +144,20 @@ export function PrintPage() {
   }
 
   async function printOfficial() {
-    if (!eventMeta) return;
-    const recorded: string[] = [];
-    for (const person of approvedIds) {
-      const { error } = await supabase!.rpc("record_print", { p_event_id: eventId, p_participant_id: person.id });
-      if (error) {
-        setMessage(`${errorText(error)} Berhasil dicatat sebelum gagal: ${recorded.join(", ") || "tidak ada"}.`);
-        return;
-      }
-      recorded.push(person.participantNo);
+    if (!eventMeta || printing) return;
+    setPrinting(true);
+    setMessage(`Mencatat ${approvedIds.length} laporan…`);
+    const result = await rpc<{ ok?: boolean; count?: number }>("record_prints", {
+      p_event_id: eventId,
+      p_participant_ids: approvedIds.map((person) => person.id),
+      p_mutation_id: newMutationId(),
+    });
+    setPrinting(false);
+    if (result.error || result.data?.ok !== true) {
+      setMessage(`${errorText(result.error ?? { message: "Server tidak mengonfirmasi pencatatan." })} Tidak ada laporan yang dicatat.`);
+      return;
     }
-    setMessage(`Server mencatat ${recorded.length} laporan. Dialog cetak dibuka setelah itu.`);
+    setMessage(`Server mencatat ${result.data.count ?? approvedIds.length} laporan. Dialog cetak dibuka setelah itu.`);
     const frame = document.getElementById("print-frame") as HTMLIFrameElement | null;
     if (!frame) return;
     frame.onload = () => frame.contentWindow?.print();
@@ -176,7 +179,7 @@ export function PrintPage() {
             frame.srcdoc = html;
           }}>Pratinjau / cetak draf</button>
           {(membership.role === "admin" || membership.role === "petugas_cetak") && (
-            <button type="button" onClick={() => void printOfficial()}>Catat cetak resmi lalu cetak</button>
+            <button type="button" disabled={printing || !ready} onClick={() => void printOfficial()}>Catat cetak resmi lalu cetak</button>
           )}
         </div>
         {message && <p>{message}</p>}

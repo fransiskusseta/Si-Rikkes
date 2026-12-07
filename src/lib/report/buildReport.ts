@@ -278,8 +278,12 @@ function sectionLines(exam: ReportExam): string[] {
     for (const finding of eye.findings) {
       lines.push(`${EYE_LABEL[finding.code] ?? finding.code} (${finding.side})${finding.detail ? `: ${finding.detail}` : ""}`);
     }
-    lines.push("Tidak ada program pembagian kacamata pada kegiatan ini.");
-    if (eye.notes) lines.push(eye.notes);
+    const glasses = "Tidak ada program pembagian kacamata pada kegiatan ini.";
+    if (eye.notes && /kacamata/i.test(eye.notes)) lines.push(eye.notes);
+    else {
+      lines.push(glasses);
+      if (eye.notes) lines.push(eye.notes);
+    }
   }
   if (exam.anjuranText) lines.push(`Anjuran: ${exam.anjuranText}`);
   else if (exam.recommendation) {
@@ -314,22 +318,46 @@ export function buildSections(exams: ReportExam[]): ReportSection[] {
   });
 }
 
+function toothIndexLetter(fdi: number, exam: ReportExam): string | null {
+  const findings = exam.dental?.findings.filter((finding) => finding.fdi === fdi) ?? [];
+  const presence = exam.dental?.teeth.find((tooth) => tooth.fdi === fdi)?.presence;
+  const primary = fdi >= 51;
+  const decayed = findings.some((finding) =>
+    finding.code === "karies" || finding.code === "karies_berulang" || finding.code === "sisa_akar"
+    || (finding.code === "tambalan" && finding.fillingHasCaries !== false));
+  const filled = findings.some((finding) => finding.code === "tambalan" && finding.fillingHasCaries === false);
+  if (decayed) return primary ? "d" : "D";
+  if (filled) return primary ? "f" : "F";
+  if (presence === "hilang_karies") return primary ? "m" : "M";
+  return null;
+}
+
 function miniOdontogram(exam: ReportExam): string | undefined {
   const teeth = exam.dental?.teeth ?? [];
   const findings = exam.dental?.findings ?? [];
   if (teeth.length === 0 && findings.length === 0) return undefined;
-  const marked = new Set(findings.filter((finding) => finding.fdi != null).map((finding) => finding.fdi));
-  const row = (ids: number[]) => ids.map((id) => `<span class="${marked.has(id) ? "mark" : ""}">${id}</span>`).join("");
+  const cell = (id: number) => {
+    const letter = toothIndexLetter(id, exam);
+    return `<span class="${letter ? "bad" : ""}">${id}${letter ? `<b>${letter}</b>` : ""}</span>`;
+  };
+  const row = (ids: number[]) => ids.map(cell).join("");
   const upper = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
   const lower = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
-  return `<div class="mini-chart" aria-label="Odontogram"><div>${row(upper)}</div><div>${row(lower)}</div></div>`;
+  return `<div class="mini-chart" aria-label="Odontogram"><div class="arch">${row(upper)}</div><div class="arch">${row(lower)}</div><p class="legend">D/d karies · F/f tambalan · M/m hilang karena karies</p></div>`;
 }
+
+function sectionCost(section: ReportSection): number {
+  return 2 + section.lines.length + (section.chartHtml ? 3 : 0);
+}
+
+/** About one A4 page at 9pt with the report header. Sections stay whole and in order. */
+const PAGE_LINES = 74;
 
 function estimateLines(sections: ReportSection[]): number {
-  return 8 + sections.reduce((sum, section) => sum + 2 + section.lines.length, 0);
+  return 8 + sections.reduce((sum, section) => sum + sectionCost(section), 0);
 }
 
-/** Split a long dental section so each physical sheet can carry the student identity. */
+/** Keep Umum, Gigi, THT, and Mata together. A later page continues in that order. */
 export function paginateStudent(student: ReportStudent): ReportSheet[] {
   const sections = buildSections(student.exams);
   const base = {
@@ -339,40 +367,29 @@ export function paginateStudent(student: ReportStudent): ReportSheet[] {
     classSort: student.classSort,
     groupCode: student.groupCode,
   };
-  if (estimateLines(sections) <= 46) {
+  if (estimateLines(sections) <= PAGE_LINES) {
     return [{ ...base, continued: false, sections, showDisclaimer: true }];
   }
-  const dental = sections.find((section) => section.code === "gigi");
-  const sheets: ReportSheet[] = [];
-  const firstLines = dental ? dental.lines.slice(0, 8) : [];
-  const restLines = dental ? dental.lines.slice(8) : [];
-  sheets.push({
-    ...base,
-    continued: false,
-    showDisclaimer: restLines.length === 0,
-    sections: sections.map((section) =>
-      section.code === "gigi" ? { ...section, lines: firstLines.length > 0 ? firstLines : ["Lihat halaman lanjutan."] } : section,
-    ),
-  });
-  for (let i = 0; i < restLines.length; i += 18) {
-    const chunk = restLines.slice(i, i + 18);
-    const last = i + 18 >= restLines.length;
-    sheets.push({
-      ...base,
-      continued: true,
-      showDisclaimer: last,
-      sections: [
-        {
-          code: "gigi",
-          title: "Gigi dan mulut (lanjutan)",
-          stateLabel: dental?.stateLabel ?? "Belum dinilai",
-          lines: chunk,
-        },
-        ...(last ? [] : []),
-      ],
-    });
+  const pages: ReportSection[][] = [];
+  let current: ReportSection[] = [];
+  let used = 8;
+  for (const section of sections) {
+    const cost = sectionCost(section);
+    if (current.length > 0 && used + cost > PAGE_LINES) {
+      pages.push(current);
+      current = [];
+      used = 6;
+    }
+    current.push(section);
+    used += cost;
   }
-  return sheets;
+  if (current.length > 0) pages.push(current);
+  return pages.map((page, index) => ({
+    ...base,
+    continued: index > 0,
+    showDisclaimer: index === pages.length - 1,
+    sections: page,
+  }));
 }
 
 export function buildReports(eventStudents: ReportStudent[]): BuiltReport[] {
