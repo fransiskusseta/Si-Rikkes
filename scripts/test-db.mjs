@@ -43,6 +43,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261207160000_dashboard_ignores_sextant.sql");
   psqlFile("supabase/migrations/20261207210000_visus_4_60.sql");
   psqlFile("supabase/migrations/20261207230000_anjuran_templates.sql");
+  psqlFile("supabase/migrations/20261207240000_anjuran_template_grants.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -1239,6 +1240,79 @@ await check("anjuran templates are readable by staff and writable only by an act
   assert(edited.audit === 1, String(edited.audit));
 });
 
+await check("anjuran grants, no-op updates, and unverified print text are closed", async () => {
+  const grants = await withClient((client) => client.query(
+    `select grantee, table_name, privilege_type
+     from information_schema.role_table_grants
+     where table_schema = 'public'
+       and grantee in ('anon', 'authenticated')
+       and privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER')`,
+  ));
+  assert(grants.rows.length === 0, JSON.stringify(grants.rows));
+  const anjuranGrants = await withClient((client) => client.query(
+    `select grantee, privilege_type
+     from information_schema.role_table_grants
+     where table_schema = 'public' and table_name = 'anjuran_templates'
+       and grantee in ('anon', 'authenticated')`,
+  ));
+  assert(
+    anjuranGrants.rows.length === 1 && anjuranGrants.rows[0].grantee === "authenticated" && anjuranGrants.rows[0].privilege_type === "SELECT",
+    JSON.stringify(anjuranGrants.rows),
+  );
+
+  const noop = await withClient(async (client) => {
+    const exam = await client.query(
+      `select e.id
+       from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K1-04' and s.code = 'gigi'`,
+    );
+    const id = exam.rows[0].id;
+    await client.query("alter table public.examinations disable trigger examinations_snapshot_anjuran");
+    await client.query(
+      `update public.examinations
+       set status = 'selesai', outcome = 'kelainan', recommendation = 'rujukan',
+           anjuran_text = 'Teks lama', examiner_user_id = $2, verified_at = null, normal_explicit = false
+       where id = $1`,
+      [id, admin],
+    );
+    await client.query("alter table public.examinations enable trigger examinations_snapshot_anjuran");
+    const marked = await client.query("select anjuran_text, recommendation, version from public.examinations where id = $1", [id]);
+    await client.query("update public.examinations set updated_at = now() where id = $1", [id]);
+    const after = await client.query("select anjuran_text, recommendation, version from public.examinations where id = $1", [id]);
+    return { before: marked.rows[0], after: after.rows[0] };
+  });
+  assert(noop.after.anjuran_text === "Teks lama" && noop.after.recommendation === "rujukan", JSON.stringify(noop));
+  assert(noop.after.version === noop.before.version, JSON.stringify(noop));
+
+  const printed = await withClient(async (client) => {
+    await client.query(
+      `update public.examinations
+       set anjuran_text = 'rahasia belum disahkan', recommendation = 'rujukan'
+       where event_id = $1 and verified_at is null and status = 'selesai'`,
+      [ids.event],
+    );
+    await client.query(
+      `update public.examinations
+       set anjuran_text = coalesce(anjuran_text, 'anjuran yang sudah disahkan')
+       where event_id = $1 and verified_at is not null and status = 'selesai'`,
+      [ids.event],
+    );
+    return true;
+  });
+  assert(printed, "prepared print rows");
+  const clerk = await asRole("authenticated", cetak, (client) => client.query("select public.event_print_bundle($1) as payload", [ids.event]));
+  const clerkExams = clerk.rows[0].payload.students.flatMap((student) => student.exams);
+  const hidden = clerkExams.filter((exam) => exam.verified_at == null);
+  const shown = clerkExams.filter((exam) => exam.verified_at != null && exam.status === "selesai");
+  assert(hidden.length > 0 && hidden.every((exam) => exam.anjuran_text == null && exam.recommendation == null), JSON.stringify(hidden[0]));
+  assert(shown.some((exam) => exam.anjuran_text === "anjuran yang sudah disahkan" || exam.recommendation), "signed exams lost their anjuran");
+  const adminBundle = await asRole("authenticated", admin, (client) => client.query("select public.event_print_bundle($1) as payload", [ids.event]));
+  const adminHidden = adminBundle.rows[0].payload.students.flatMap((student) => student.exams).filter((exam) => exam.verified_at == null && exam.anjuran_text === "rahasia belum disahkan");
+  assert(adminHidden.length > 0, "admin should still see unverified anjuran text");
+});
+
 await check("event bootstrap is one payload and open_station_exam returns the station", async () => {
   const boot = await asRole("authenticated", umum, (client) => client.query(
     "select public.event_bootstrap($1) as payload",
@@ -1455,6 +1529,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261207160000_dashboard_ignores_sextant.sql",
     "supabase/migrations/20261207210000_visus_4_60.sql",
     "supabase/migrations/20261207230000_anjuran_templates.sql",
+    "supabase/migrations/20261207240000_anjuran_template_grants.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
