@@ -412,7 +412,6 @@ export function ExamPage() {
           disabled={readOnly}
           explicitNormal={Boolean(exam.meta?.explicit_normal_recorded)}
           protocolComplete={Boolean(exam.meta?.protocol_complete)}
-          indexLabel={exam.meta ? `Indeks: ${exam.meta.index_status}. dmft ${exam.meta.dmft_total ?? "—"} / DMFT ${exam.meta.perm_total ?? "—"}. ${exam.meta.index_note ?? ""}` : "Indeks: tidak tersedia."}
           onAdd={(finding) => enqueueChecklist(finding)}
           onDelete={(id) => {
             const current = examRef.current;

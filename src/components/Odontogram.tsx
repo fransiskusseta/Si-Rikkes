@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { archTileRows, crownDirection, rootCount, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
-import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
+import { formatExamIndex, PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
 const CHECKLIST: { code: DentalFinding["code"]; label: string; fillingHasCaries?: boolean }[] = [
@@ -44,7 +44,6 @@ export function Odontogram(props: {
   disabled: boolean;
   explicitNormal: boolean;
   protocolComplete: boolean;
-  indexLabel: string;
   onAdd: (finding: Omit<DentalFinding, "id">) => void;
   onDelete: (id: string) => void;
   onPresence: (fdi: number, presence: Presence) => void;
@@ -58,6 +57,7 @@ export function Odontogram(props: {
   const [selected, setSelected] = useState<number | null>(null);
   const arches = archTileRows(dentition, showEights);
   const hygiene = props.findings.find((finding) => finding.code === "kebersihan_mulut")?.hygiene ?? null;
+  const index = formatExamIndex(props.teeth, props.findings);
   const selectedCount = selected == null ? 0 : toothFindingCount(props.findings, selected);
 
   function chooseDentition(next: Dentition) {
@@ -155,8 +155,10 @@ export function Odontogram(props: {
           <button type="button" key={value} className={hygiene === value ? "on" : ""} disabled={props.disabled} onClick={() => props.onHygiene(value)}>{value}</button>
         ))}
       </div>
-      <p>{props.indexLabel}</p>
-      <p className="muted">{indexPlain(props.indexLabel)}</p>
+      <div className="index-pair" aria-label="Indeks dmft dan DMFT">
+        <span>{index.primary}</span>
+        <span>{index.permanent}</span>
+      </div>
       <div className="row">
         <button
           type="button"
@@ -185,12 +187,6 @@ export function Odontogram(props: {
 }
 
 const TOOTH_BOX = 100;
-
-function indexPlain(label: string): string {
-  if (label.includes("lengkap")) return "Indeks lengkap: gigi yang dicatat sudah cukup, jadi dmft dan DMFT dihitung.";
-  if (label.includes("parsial")) return "Indeks belum lengkap: dmft dan DMFT belum dihitung. Tekan tombol selesai jika gigi lain sehat.";
-  return "Indeks belum tersedia: belum ada gigi yang dicatat, jadi dmft dan DMFT belum dihitung.";
-}
 
 function ToothPaint() {
   return (

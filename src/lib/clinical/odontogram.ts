@@ -426,3 +426,23 @@ export function indexFromChart(state: ChartState): IndexResult {
     findings: state.findings,
   });
 }
+
+/** Compact exam-form line. Counts the current chart; no status sentence. */
+export function formatExamIndex(
+  teeth: { fdi: number; presence: string }[],
+  findings: Pick<DentalFinding, "code" | "fdi" | "fillingHasCaries">[],
+): { primary: string; permanent: string } {
+  const result = computeDentalIndex({
+    examStatus: "selesai",
+    protocolComplete: true,
+    teeth: teeth as ToothState[],
+    findings,
+  });
+  if (result.dmft == null || result.DMFT == null) {
+    return { primary: "dmft —", permanent: "DMFT —" };
+  }
+  return {
+    primary: `dmft ${result.dmft} (d${result.d} m${result.m} f${result.f})`,
+    permanent: `DMFT ${result.DMFT} (D${result.D} M${result.M} F${result.F})`,
+  };
+}

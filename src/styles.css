@@ -94,6 +94,8 @@ button.wisdom-switch.on { background: #0f6e56; color: white; }
 .tooth-check.on { font-weight: 700; }
 .tooth-check.on .box { background: #0f6e56; color: white; }
 .finding-list { display: grid; gap: 6px; }
+.index-pair { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; font-weight: 700; min-width: 0; }
+.index-pair span { min-width: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; }
 .chips button { background: #e7f3ef; color: #0f6e56; max-width: 100%; }
 .chips button.on { background: #0f6e56; color: white; }

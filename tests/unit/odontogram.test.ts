@@ -13,6 +13,8 @@ import {
   affectsDentalOutcome,
   computeDentalIndex,
   emptyChart,
+  formatExamIndex,
+  type Presence,
   removeFinding,
   setPresence,
   updateFinding,
@@ -85,7 +87,6 @@ describe("tooth tiles", () => {
       disabled: false,
       explicitNormal: false,
       protocolComplete: false,
-      indexLabel: "Indeks",
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
@@ -151,7 +152,6 @@ describe("tooth tiles", () => {
       disabled: false,
       explicitNormal: false,
       protocolComplete: false,
-      indexLabel: "Indeks",
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
@@ -242,7 +242,6 @@ describe("odontogram findings", () => {
       disabled: false,
       explicitNormal: false,
       protocolComplete: true,
-      indexLabel: "Indeks: lengkap",
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
@@ -253,6 +252,11 @@ describe("odontogram findings", () => {
     }));
     expect(html).not.toContain("Sextant");
     expect(html).not.toContain("Karang gigi");
+    expect(html).not.toContain("Indeks lengkap");
+    expect(html).not.toContain("belum dihitung");
+    expect(html).not.toContain("otomatis");
+    expect(html).toContain("dmft 0 (d0 m0 f0)");
+    expect(html).toContain("DMFT 0 (D0 M0 F0)");
     expect(html).toContain("Belum ada temuan.");
   });
 
@@ -272,40 +276,45 @@ describe("odontogram findings", () => {
 });
 
 describe("dmft / DMFT", () => {
+  const showcaseTeeth: { fdi: number; presence: Presence }[] = [
+    { fdi: 16, presence: "ada" },
+    { fdi: 31, presence: "ada" },
+    { fdi: 85, presence: "ada" },
+    { fdi: 75, presence: "ada" },
+    { fdi: 36, presence: "ada" },
+    { fdi: 46, presence: "ada" },
+    { fdi: 54, presence: "hilang_fisiologis" },
+    { fdi: 74, presence: "hilang_karies" },
+    { fdi: 11, presence: "ada" },
+    { fdi: 21, presence: "belum_erupsi" },
+  ];
+  const showcaseFindings = [
+    { code: "karies" as const, fdi: 16 },
+    { code: "plak" as const, fdi: 16 },
+    { code: "kalkulus" as const, fdi: 16 },
+    { code: "kalkulus" as const, fdi: 31 },
+    { code: "gingivitis" as const, fdi: 31 },
+    { code: "karies" as const, fdi: 85 },
+    { code: "abses" as const, fdi: 85 },
+    { code: "karies" as const, fdi: 75 },
+    { code: "sisa_akar" as const, fdi: 75 },
+    { code: "tambalan" as const, fdi: 36, fillingHasCaries: false },
+    { code: "tambalan" as const, fdi: 46, fillingHasCaries: true },
+    { code: "karies_berulang" as const, fdi: 46 },
+    { code: "kalkulus" as const, fdi: null },
+  ];
   const showcase = computeDentalIndex({
     examStatus: "selesai",
     protocolComplete: true,
-    teeth: [
-      { fdi: 16, presence: "ada" },
-      { fdi: 31, presence: "ada" },
-      { fdi: 85, presence: "ada" },
-      { fdi: 75, presence: "ada" },
-      { fdi: 36, presence: "ada" },
-      { fdi: 46, presence: "ada" },
-      { fdi: 54, presence: "hilang_fisiologis" },
-      { fdi: 74, presence: "hilang_karies" },
-      { fdi: 11, presence: "ada" },
-      { fdi: 21, presence: "belum_erupsi" },
-    ],
-    findings: [
-      { code: "karies", fdi: 16 },
-      { code: "plak", fdi: 16 },
-      { code: "kalkulus", fdi: 16 },
-      { code: "kalkulus", fdi: 31 },
-      { code: "gingivitis", fdi: 31 },
-      { code: "karies", fdi: 85 },
-      { code: "abses", fdi: 85 },
-      { code: "karies", fdi: 75 },
-      { code: "sisa_akar", fdi: 75 },
-      { code: "tambalan", fdi: 36, fillingHasCaries: false },
-      { code: "tambalan", fdi: 46, fillingHasCaries: true },
-      { code: "karies_berulang", fdi: 46 },
-      { code: "kalkulus", fdi: null },
-    ],
+    teeth: showcaseTeeth,
+    findings: showcaseFindings,
   });
 
   it("counts the mixed-dentition showcase once per tooth", () => {
     expect(showcase).toMatchObject({ status: "lengkap", d: 2, m: 1, f: 0, dmft: 3, D: 2, M: 0, F: 1, DMFT: 3 });
+    const line = formatExamIndex(showcaseTeeth, showcaseFindings);
+    expect(`${line.primary} · ${line.permanent}`).toBe("dmft 3 (d2 m1 f0) · DMFT 3 (D2 M0 F1)");
+    expect(formatExamIndex([], []).primary).toBe("dmft —");
   });
 
   it("does not count physiological loss, other loss, or a sound tooth", () => {
