@@ -1,7 +1,7 @@
 /** Screening validation. BMI is a number only — no adult or pediatric nutrition class. */
 
 const VISUS_RE = /^(?:6|5)\/(?:3|4|5|6|7\.5|9|12|18|24|36|48|60|120)$/;
-const VISUS_TOKENS = new Set(["CF", "HM", "LP", "NLP", "1/60", "2/60", "3/60"]);
+const VISUS_TOKENS = new Set(["CF", "HM", "LP", "NLP", "1/60", "2/60", "3/60", "4/60"]);
 
 export interface AnthropometryResult {
   ok: boolean;

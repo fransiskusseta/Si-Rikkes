@@ -36,7 +36,9 @@ async function openStation(page: Page, station: string) {
       id: examId, version: 1, status: "belum_diperiksa", outcome: "belum_dinilai", recommendation: null, anjuran_text: null,
       normal_explicit: false, verified_at: null, not_done_reason: null, general: null, teeth: [], dental_findings: [], meta: null,
       ent: { hearing_performed: true, hearing_method: "tes bisik", hearing_right: "unset", hearing_left: "unset", hearing_impression: "normal", notes: null, section_choices: {} },
-      ent_findings: [], eye: null, eye_findings: [],
+      ent_findings: [],
+      eye: { method: "Snellen", distance_m: 6, correction: "tanpa_koreksi", visus_od: "3/60", visus_os: "6/6", notes: null, section_choices: { mata: "abnormal" } },
+      eye_findings: [{ id: "eye-1", code: "dugaan_refraksi", side: "bilateral", detail: null }],
     };
     if (url.includes("/rpc/open_station_exam")) {
       return json({
@@ -99,5 +101,22 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
     await expect(page.getByText(`Pos ${station}.`)).toBeVisible();
     await expect(page.getByRole("button", { name: "Simpan" })).toBeVisible();
     expect(await fits(), `${station} ${await overflowReport(page)}`).toBe(true);
+    if (station === "mata") {
+      await expect(page.getByText("Dugaan kelainan refraksi, kedua mata")).toBeVisible();
+      await expect(page.getByText("dugaan_refraksi")).toHaveCount(0);
+      const visus = page.getByRole("button", { name: "6/6", exact: true });
+      expect(await visus.count()).toBe(2);
+      for (const button of [
+        visus.first(),
+        page.getByRole("button", { name: "<6/60" }).first(),
+        page.getByRole("button", { name: "Hitung jari" }).first(),
+        page.getByRole("button", { name: "1/300 (goyangan tangan)" }).first(),
+        page.getByRole("button", { name: "Snellen" }),
+      ]) {
+        const box = await button.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(361);
+      }
+    }
   }
 });

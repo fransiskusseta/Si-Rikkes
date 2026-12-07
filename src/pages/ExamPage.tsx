@@ -33,6 +33,7 @@ import { TympanicPicker } from "../components/TympanicMembrane";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
 import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
+import { autoPenurunan, EYE_METHODS, eyeSummary, isLowVisus, VISUS_LOW, VISUS_MAIN, visusLabel } from "../lib/clinical/eye";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 
 type ExamBundle = ExamPayload;
@@ -801,12 +802,19 @@ function EyeForm(props: {
   const [os, setOs] = useState(props.exam.eye?.visus_os ?? "");
   const [method, setMethod] = useState(props.exam.eye?.method ?? "Snellen");
   const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
-  const [findings, setFindings] = useState(props.exam.eyeFindings.map((finding) => `${finding.code}|${finding.side}`));
+  const [manual, setManual] = useState(props.exam.eyeFindings.filter((finding) => finding.code !== "penurunan_visus").map((finding) => `${finding.code}|${finding.side}`));
   const savedMata = props.exam.eye?.section_choices?.mata;
-  const [mataChoice, setMataChoice] = useState<Choice>(restoredSection(savedMata, props.exam.eyeFindings.length > 0 ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset"));
+  const [mataChoice, setMataChoice] = useState<Choice>(restoredSection(savedMata, props.exam.eyeFindings.some((finding) => finding.code !== "penurunan_visus") ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset"));
   const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
   const osOk = os === "" || isValidVisus(os);
+  const auto = autoPenurunan(od, os);
+  const manualRows = manual.map((item) => {
+    const [code, side] = item.split("|");
+    return { code, side };
+  });
+  const allFindings = [...auto, ...manualRows];
+  const summary = eyeSummary(allFindings);
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
@@ -815,9 +823,9 @@ function EyeForm(props: {
         sections: [
           { name: "Visus kanan", choice: od.trim() && odOk ? "normal" : "unset" },
           { name: "Visus kiri", choice: os.trim() && osOk ? "normal" : "unset" },
-          { name: "Mata", choice: mataChoice === "abnormal" && findings.length === 0 ? "unset" : mataChoice },
+          { name: "Mata", choice: mataChoice === "abnormal" && manualRows.length === 0 ? "unset" : mataChoice },
         ],
-        abnormal: findings.length > 0,
+        abnormal: allFindings.length > 0,
       });
       if (derived.outcome == null) {
         setMataGaps(derived.empty);
@@ -840,10 +848,7 @@ function EyeForm(props: {
             visus_od: od || null,
             visus_os: os || null,
             notes: "Tidak ada program pembagian kacamata pada kegiatan ini.",
-            findings: findings.map((item) => {
-              const [code, side] = item.split("|");
-              return { code, side, detail: null };
-            }),
+            findings: allFindings.map((item) => ({ code: item.code, side: item.side, detail: null })),
             sections: { mata: mataChoice },
           },
         }),
@@ -851,39 +856,79 @@ function EyeForm(props: {
     }}>
       <h3>Mata</h3>
       <div className="two-col">
-        <label>Visus kanan (OD)<input value={od} disabled={props.readOnly} onChange={(event) => setOd(event.target.value)} placeholder="6/6" /></label>
-        <label>Visus kiri (OS)<input value={os} disabled={props.readOnly} onChange={(event) => setOs(event.target.value)} placeholder="6/6" /></label>
+        <VisusPicker label="Visus kanan" value={od} disabled={props.readOnly} onChange={setOd} />
+        <VisusPicker label="Visus kiri" value={os} disabled={props.readOnly} onChange={setOs} />
       </div>
-      {!odOk && <p className="danger">Visus OD tidak dikenali.</p>}
-      {!osOk && <p className="danger">Visus OS tidak dikenali.</p>}
-      <label>Metode<input value={method} disabled={props.readOnly} onChange={(event) => setMethod(event.target.value)} /></label>
+      {!odOk && <p className="danger">Visus kanan tidak dikenali.</p>}
+      {!osOk && <p className="danger">Visus kiri tidak dikenali.</p>}
+      <fieldset className="membrane-col">
+        <legend>Metode</legend>
+        <div className="chips">
+          {EYE_METHODS.map((item) => (
+            <button type="button" key={item} className={method === item ? "on" : ""} disabled={props.readOnly} aria-pressed={method === item} onClick={() => setMethod(item)}>{item}</button>
+          ))}
+          {method && !EYE_METHODS.includes(method as typeof EYE_METHODS[number]) && (
+            <button type="button" className="on" disabled={props.readOnly} aria-pressed>{method}</button>
+          )}
+        </div>
+      </fieldset>
       <label>Koreksi
         <select value={correction} disabled={props.readOnly} onChange={(event) => setCorrection(event.target.value)}>
           <option value="tanpa_koreksi">Tanpa koreksi</option>
           <option value="dengan_koreksi">Dengan koreksi</option>
         </select>
       </label>
-      <h4>Mata selain visus</h4>
+      <h4>Temuan</h4>
+      <div className="chips">
+        <button type="button" className={auto.some((item) => item.side === "OD") ? "on" : ""} disabled aria-disabled="true">Penurunan visus kanan</button>
+        <button type="button" className={auto.some((item) => item.side === "OS") ? "on" : ""} disabled aria-disabled="true">Penurunan visus kiri</button>
+      </div>
       <div className="tap-pair">
-        <button type="button" className={mataChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setMataChoice("normal"); setFindings([]); }}>Normal</button>
+        <button type="button" className={mataChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setMataChoice("normal"); setManual([]); }}>Normal</button>
         <button type="button" className={mataChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setMataChoice("abnormal")}>Ada kelainan</button>
       </div>
       {mataChoice === "abnormal" && (
         <div className="chips">
           {[
-            ["penurunan_visus|OD", "Penurunan visus kanan"],
-            ["penurunan_visus|OS", "Penurunan visus kiri"],
             ["dugaan_refraksi|bilateral", "Dugaan refraksi"],
             ["strabismus|bilateral", "Strabismus"],
           ].map(([item, label]) => (
-            <button type="button" key={item} className={findings.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setFindings((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{label}</button>
+            <button type="button" key={item} className={manual.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setManual((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{label}</button>
           ))}
         </div>
       )}
       {mataGaps.length > 0 && <p role="alert">Masih kosong: {mataGaps.join(", ")}.</p>}
-      <p>{findings.length ? findings.map((item) => item.replace("|", " ")).join("; ") : mataChoice === "normal" ? "Mata: normal" : ""}</p>
+      <p>{summary || (mataChoice === "normal" ? "Mata: normal" : "")}</p>
       <button type="submit" disabled={props.readOnly || !odOk || !osOk}>Simpan</button>
     </form>
+  );
+}
+
+function VisusPicker(props: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
+  const [openLow, setOpenLow] = useState(false);
+  const knownMain = (VISUS_MAIN as readonly string[]).includes(props.value);
+  const knownLow = isLowVisus(props.value);
+  const showLow = openLow || knownLow;
+  return (
+    <fieldset className="membrane-col">
+      <legend>{props.label}</legend>
+      <div className="chips">
+        {VISUS_MAIN.map((item) => (
+          <button type="button" key={item} className={props.value === item ? "on" : ""} disabled={props.disabled} aria-pressed={props.value === item} onClick={() => { setOpenLow(false); props.onChange(item); }}>{item}</button>
+        ))}
+        <button type="button" className={showLow ? "on" : ""} disabled={props.disabled} aria-pressed={showLow} onClick={() => setOpenLow(true)}>{"<6/60"}</button>
+        {props.value && !knownMain && !knownLow && (
+          <button type="button" className="on" disabled={props.disabled} aria-pressed>{visusLabel(props.value)}</button>
+        )}
+      </div>
+      {showLow && (
+        <div className="chips">
+          {VISUS_LOW.map((item) => (
+            <button type="button" key={item.value} className={props.value === item.value ? "on" : ""} disabled={props.disabled} aria-pressed={props.value === item.value} onClick={() => props.onChange(item.value)}>{item.label}</button>
+          ))}
+        </div>
+      )}
+    </fieldset>
   );
 }
 

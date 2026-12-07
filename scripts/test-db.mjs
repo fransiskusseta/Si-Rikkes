@@ -41,6 +41,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261207023000_dmft_by_finding.sql");
   psqlFile("supabase/migrations/20261207033000_record_prints.sql");
   psqlFile("supabase/migrations/20261207160000_dashboard_ignores_sextant.sql");
+  psqlFile("supabase/migrations/20261207210000_visus_4_60.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -1409,6 +1410,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261207023000_dmft_by_finding.sql",
     "supabase/migrations/20261207033000_record_prints.sql",
     "supabase/migrations/20261207160000_dashboard_ignores_sextant.sql",
+    "supabase/migrations/20261207210000_visus_4_60.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
