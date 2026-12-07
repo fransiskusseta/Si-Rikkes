@@ -96,7 +96,10 @@ describe("bulk A4 print", () => {
       totalMs: Math.round(performance.now() - started),
     };
     console.log(`BULK_PRINT ${JSON.stringify(timing)}`);
-    expect(pages.length).toBeGreaterThanOrEqual(150);
+    expect(pages.length).toBe(150);
+    expect(many).toContain("Gigi susu");
+    expect(many).toContain("54");
+    expect(many).toContain("85");
     expect(timing.pdfMs).toBeLessThan(120000);
   });
 });

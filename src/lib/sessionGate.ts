@@ -61,7 +61,10 @@ export async function accessTokenForData(
   gate: Pick<SessionGate, "initial" | "latched">,
   read: () => Promise<string | null>,
 ): Promise<string | null> {
-  await gate.initial;
+  await Promise.race([
+    gate.initial,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+  ]);
   const latched = gate.latched();
   if (latched) return latched;
   return (await read()) || null;

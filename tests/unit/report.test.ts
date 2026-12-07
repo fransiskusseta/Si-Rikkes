@@ -44,6 +44,10 @@ describe("report wording", () => {
     expect(many.sheets[0].sections.map((section) => section.code)).toEqual(["umum", "gigi", "tht", "mata"]);
     const gigiLines = many.sheets[0].sections.find((section) => section.code === "gigi")?.lines.join("\n") ?? "";
     expect(gigiLines).toContain("dmft (gigi susu): d=2 m=1 f=0 jumlah=3");
+    const chart = many.sheets[0].sections.find((section) => section.code === "gigi")?.chartHtml ?? "";
+    expect(chart).toContain("Gigi tetap");
+    expect(chart).toContain("Gigi susu");
+    for (const fdi of [54, 74, 75, 85]) expect(chart).toContain(String(fdi));
     const mataLines = many.sheets[0].sections.find((section) => section.code === "mata")?.lines ?? [];
     expect(mataLines.filter((line) => /kacamata/i.test(line))).toHaveLength(1);
     expect(text).toContain("dmft (gigi susu): d=2 m=1 f=0 jumlah=3");

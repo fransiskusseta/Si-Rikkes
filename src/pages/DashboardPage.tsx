@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { clinicalFindingLabel } from "../lib/report/labels";
-import { readBootstrap, subscribeBootstrap, type EventBootstrap } from "../lib/sessionCache";
+import { readBootstrap, requestBootstrapRefresh, subscribeBootstrap, type EventBootstrap } from "../lib/sessionCache";
 
 type Dash = EventBootstrap["dashboard"];
 
@@ -12,6 +12,7 @@ export function DashboardPage() {
   const [missing, setMissing] = useState<{ participant_no: string; full_name: string; class_name: string; missing_stations: string[] }[]>([]);
   const [queue, setQueue] = useState<{ participant_id: string; participant_no: string; full_name: string; class_name: string; station: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const apply = () => {
@@ -27,10 +28,25 @@ export function DashboardPage() {
       setQueue(boot.awaiting_verification ?? []);
       setError(null);
     };
-    return subscribeBootstrap(apply);
-  }, [eventId]);
+    apply();
+    const unsubscribe = subscribeBootstrap(apply);
+    const timer = window.setTimeout(() => {
+      if (!readBootstrap(eventId)) setError("Waktu habis. Data progres belum masuk.");
+    }, 40_000);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(timer);
+    };
+  }, [eventId, attempt]);
 
-  if (error) return <p role="alert">{error}</p>;
+  if (error) {
+    return (
+      <p role="alert">
+        {error}{" "}
+        <button type="button" onClick={() => { setError(null); requestBootstrapRefresh(); setAttempt((value) => value + 1); }}>Coba lagi</button>
+      </p>
+    );
+  }
   if (!dash) return <p>Memuat progres…</p>;
   return (
     <>

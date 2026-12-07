@@ -93,6 +93,18 @@ export function subscribeBootstrap(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+const refreshRequests = new Set<() => void>();
+
+/** Ask the event shell to load the bootstrap again. One listener, one request. */
+export function requestBootstrapRefresh(): void {
+  for (const listener of refreshRequests) listener();
+}
+
+export function subscribeBootstrapRefresh(listener: () => void): () => void {
+  refreshRequests.add(listener);
+  return () => refreshRequests.delete(listener);
+}
+
 export function cachedEvent(eventId: string): { name: string; eventDate: string | null; membership: { role: string; stationCode: string | null } } | undefined {
   const boot = readBootstrap(eventId);
   if (!boot) return undefined;

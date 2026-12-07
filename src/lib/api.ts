@@ -84,10 +84,13 @@ export async function rpc<T = RpcResult>(fn: string, args: Record<string, unknow
   const token = await authToken();
   if (!token) return { data: null, error: sessionMissing };
   const started = performance.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 40_000);
   let response: Response;
   try {
     response = await fetch(`${base}/rest/v1/rpc/${fn}`, {
       method: "POST",
+      signal: controller.signal,
       headers: {
         apikey: key,
         Authorization: `Bearer ${token}`,
@@ -97,7 +100,10 @@ export async function rpc<T = RpcResult>(fn: string, args: Record<string, unknow
     });
   } catch (error) {
     if (perfOn()) console.info(`[perf] rpc ${fn} ${Math.round(performance.now() - started)}ms`);
-    return { data: null, error: { message: error instanceof Error ? error.message : "network", code: "network", details: "", hint: "", name: "network" } };
+    const timedOut = error instanceof DOMException && error.name === "AbortError";
+    return { data: null, error: { message: timedOut ? "Waktu habis. Periksa koneksi, lalu coba lagi." : error instanceof Error ? error.message : "network", code: timedOut ? "timeout" : "network", details: "", hint: "", name: "network" } };
+  } finally {
+    clearTimeout(timer);
   }
   if (perfOn()) console.info(`[perf] rpc ${fn} ${Math.round(performance.now() - started)}ms`);
   const text = await response.text();

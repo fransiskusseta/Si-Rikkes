@@ -340,14 +340,18 @@ function miniOdontogram(exam: ReportExam): string | undefined {
     const letter = toothIndexLetter(id, exam);
     return `<span class="${letter ? "bad" : ""}">${id}${letter ? `<b>${letter}</b>` : ""}</span>`;
   };
-  const row = (ids: number[]) => ids.map(cell).join("");
-  const upper = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
-  const lower = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
-  return `<div class="mini-chart" aria-label="Odontogram"><div class="arch">${row(upper)}</div><div class="arch">${row(lower)}</div><p class="legend">D/d karies · F/f tambalan · M/m hilang karena karies</p></div>`;
+  const row = (ids: number[]) => `<div class="arch">${ids.map(cell).join("")}</div>`;
+  const hasPrimary = [...teeth, ...findings].some((item) => item.fdi != null && item.fdi >= 51);
+  const permanent = `${row([18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28])}${row([48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38])}`;
+  const primary = hasPrimary
+    ? `<p class="chart-label">Gigi susu</p>${row([55, 54, 53, 52, 51, 61, 62, 63, 64, 65])}${row([85, 84, 83, 82, 81, 71, 72, 73, 74, 75])}`
+    : "";
+  return `<div class="mini-chart" aria-label="Odontogram"><p class="chart-label">Gigi tetap</p>${permanent}${primary}<p class="legend">D/d karies · F/f tambalan · M/m hilang karena karies</p></div>`;
 }
 
 function sectionCost(section: ReportSection): number {
-  return 2 + section.lines.length + (section.chartHtml ? 3 : 0);
+  const chart = section.chartHtml ? (section.chartHtml.includes("Gigi susu") ? 6 : 4) : 0;
+  return 2 + section.lines.length + chart;
 }
 
 /** About one A4 page at 9pt with the report header. Sections stay whole and in order. */

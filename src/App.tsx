@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorText, rpc } from "./lib/api";
-import { readBootstrap, republishBootstrap, subscribeBootstrap, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
+import { readBootstrap, republishBootstrap, subscribeBootstrap, subscribeBootstrapRefresh, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { AccountsPage } from "./pages/AccountsPage";
@@ -107,6 +107,7 @@ function EventShell() {
   const [membership, setMembership] = useState<Membership | null>(null);
   const [missing, setMissing] = useState(false);
   const [sessionNote, setSessionNote] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   useClearOnSignOut(() => {
     setMembership(null);
     setEventName("");
@@ -149,13 +150,22 @@ function EventShell() {
     const unsubscribe = subscribeBootstrap(() => {
       if (!readBootstrap(eventId)) void refresh();
     });
+    const unsubscribeRetry = subscribeBootstrapRefresh(() => { void refresh(); });
     return () => {
       cancelled = true;
       unsubscribe();
+      unsubscribeRetry();
     };
-  }, [eventId]);
+  }, [eventId, retry]);
 
-  if (sessionNote) return <p className="card" role="alert">{sessionNote}</p>;
+  if (sessionNote) {
+    return (
+      <p className="card" role="alert">
+        {sessionNote}{" "}
+        <button type="button" onClick={() => { setSessionNote(null); setRetry((value) => value + 1); }}>Coba lagi</button>
+      </p>
+    );
+  }
   if (missing) return <p className="card">Anda tidak punya akses ke kegiatan ini.</p>;
   if (!membership || !eventId) return <p className="card">Memuat kegiatan…</p>;
 

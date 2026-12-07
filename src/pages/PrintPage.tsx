@@ -13,6 +13,7 @@ export function PrintPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [eventMeta, setEventMeta] = useState<{ name: string; event_date: string; location: string; institution_name: string; school_name: string | null } | null>(null);
 
   useEffect(() => {
@@ -137,7 +138,7 @@ export function PrintPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [eventId]);
+  }, [eventId, attempt]);
 
   if (!["admin", "petugas_cetak", "verifikator"].includes(membership.role)) {
     return <p>Cetak laporan hanya untuk petugas cetak, verifikator, atau admin.</p>;
@@ -182,7 +183,7 @@ export function PrintPage() {
             <button type="button" disabled={printing || !ready} onClick={() => void printOfficial()}>Catat cetak resmi lalu cetak</button>
           )}
         </div>
-        {message && <p>{message}</p>}
+        {message && <p role="alert">{message} {ready && !html && <button type="button" onClick={() => { setMessage(null); setReady(false); setAttempt((value) => value + 1); }}>Coba lagi</button>}</p>}
       </div>
       {ready && <iframe id="print-frame" title="Pratinjau laporan" style={{ width: "100%", minHeight: 720, border: "1px solid #ccc", background: "white" }} srcDoc={html} />}
     </div>
