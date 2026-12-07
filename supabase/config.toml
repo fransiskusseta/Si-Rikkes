@@ -1,0 +1,3 @@
+# Function gateway settings for the hosted project. No extra secrets.
+[functions.admin-users]
+verify_jwt = true
