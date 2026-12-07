@@ -14,6 +14,7 @@ import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
 import {
   deriveSimple,
   deriveTht,
+  CANAL_CHIPS,
   EAR_CHIPS,
   hearingPayload,
   NOSE_CHIPS,
@@ -28,6 +29,7 @@ import {
   tonsilGradeFromCode,
 } from "../lib/clinical/tapExam";
 import { TonsilGrades } from "../components/TonsilGrade";
+import { TympanicPicker } from "../components/TympanicMembrane";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
 import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
@@ -708,9 +710,20 @@ function EntForm(props: {
               <button type="button" className={ear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
               <button type="button" className={ear[side] === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "abnormal" }))}>Ada kelainan</button>
             </div>
+            <TympanicPicker
+              sideLabel={`Membran timpani ${side}`}
+              normal={ear[side] === "normal"}
+              selected={earFindings.filter((finding) => finding.side === side).map((finding) => finding.code)}
+              disabled={props.readOnly}
+              onNormal={() => setEar((current) => ({ ...current, [side]: "normal" }))}
+              onToggle={(code) => {
+                setEar((current) => ({ ...current, [side]: "abnormal" }));
+                toggleEar(side, code);
+              }}
+            />
             {ear[side] === "abnormal" && (
               <div className="chips">
-                {EAR_CHIPS.map((item) => (
+                {CANAL_CHIPS.map((item) => (
                   <button type="button" key={item.code} className={earFindings.some((finding) => finding.code === item.code && finding.side === side) ? "on" : ""} disabled={props.readOnly} onClick={() => toggleEar(side, item.code)}>{item.label}</button>
                 ))}
               </div>

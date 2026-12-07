@@ -1,16 +1,23 @@
 import { TONSIL_GRADES, type TonsilGrade } from "../lib/clinical/tapExam";
 
-/** Original schematic of the oropharynx. Tonsil width grows with the Brodsky-style grade. */
+/** Original schematic: uvula in the midline, arches, tonsils growing with the grade. */
 export function OropharynxIcon(props: { grade: TonsilGrade }) {
-  const width = [4, 8, 12, 16, 21][props.grade];
-  const height = [8, 12, 16, 20, 24][props.grade];
-  const inset = 18 - width / 2;
+  const size = [3, 6, 9, 12, 15][props.grade];
   return (
-    <svg viewBox="0 0 80 56" width="76" height="52" aria-hidden="true">
-      <path d="M10 10c8-8 52-8 60 0 6 14 2 28-8 36-12 8-32 8-44 0C8 38 4 24 10 10z" fill="#f3d2c4" stroke="#6b433c" strokeWidth="1.5" />
-      <path d="M40 14c2 6 2 12 0 18" fill="none" stroke="#a85b68" strokeWidth="3" strokeLinecap="round" />
-      <ellipse cx={22 + inset / 8} cy="32" rx={width / 2} ry={height / 2} fill="#e09aa4" stroke="#8a4450" />
-      <ellipse cx={58 - inset / 8} cy="32" rx={width / 2} ry={height / 2} fill="#e09aa4" stroke="#8a4450" />
+    <svg viewBox="0 0 72 48" aria-hidden="true">
+      <path d="M8 8c10-8 46-8 56 0 4 10 2 22-6 30-10 8-34 8-44 0C6 30 4 18 8 8z" fill="#f6e4dc" stroke="#6b433c" strokeWidth="1.25" />
+      <path d="M36 10c1.2 5 1.2 10 0 16" fill="none" stroke="#c46b78" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M24 16c-6 6-6 14 0 20M48 16c6 6 6 14 0 20" fill="none" stroke="#a56a62" strokeWidth="1.2" />
+      {props.grade === 0 ? (
+        <>
+          <path d="M22 28c2 2 4 2 6 0M44 28c2 2 4 2 6 0" fill="none" stroke="#c9a39a" strokeWidth="1.2" />
+        </>
+      ) : (
+        <>
+          <ellipse cx={28 - size / 8} cy="30" rx={size / 2} ry={size * 0.62} fill="#e7a3ad" stroke="#8a4450" strokeWidth="1" />
+          <ellipse cx={44 + size / 8} cy="30" rx={size / 2} ry={size * 0.62} fill="#e7a3ad" stroke="#8a4450" strokeWidth="1" />
+        </>
+      )}
     </svg>
   );
 }
@@ -24,19 +31,27 @@ export function TonsilGrades(props: {
   return (
     <fieldset className="tonsil-col">
       <legend>{props.sideLabel}</legend>
-      {TONSIL_GRADES.map((item) => (
-        <button
-          key={item.code}
-          type="button"
-          className={props.value === item.grade ? "grade on" : "grade"}
-          disabled={props.disabled}
-          aria-pressed={props.value === item.grade}
-          onClick={() => props.onChange(item.grade)}
-        >
-          <OropharynxIcon grade={item.grade} />
-          <span>{item.label}</span>
-        </button>
-      ))}
+      <div className="picker-row">
+        {TONSIL_GRADES.map((item) => {
+          const selected = props.value === item.grade;
+          return (
+            <button
+              key={item.code}
+              type="button"
+              className={selected ? "picker-tile on" : "picker-tile"}
+              disabled={props.disabled}
+              aria-pressed={selected}
+              aria-label={item.label}
+              onClick={() => props.onChange(item.grade)}
+            >
+              {selected && <span className="tick" aria-hidden="true">✓</span>}
+              <OropharynxIcon grade={item.grade} />
+              <span className="name">T{item.grade}</span>
+              <span className="cap">{item.caption}</span>
+            </button>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }

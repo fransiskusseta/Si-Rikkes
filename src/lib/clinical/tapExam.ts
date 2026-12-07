@@ -20,6 +20,20 @@ export const EAR_CHIPS: { code: string; label: string }[] = [
   { code: "gangguan_pendengaran", label: "Keluhan gangguan pendengaran" },
 ];
 
+/** Membrane tiles the current database already accepts. `null` is the Normal choice, not a finding row. */
+export type MembraneCode = "serumen" | "serumen_sumbatan" | "kelainan_membran" | "membran_sekret" | "visualisasi_tidak_memungkinkan" | null;
+
+export const MEMBRANE_TILES: { code: MembraneCode; label: string; caption: string }[] = [
+  { code: null, label: "Normal", caption: "utuh, refleks cahaya ada" },
+  { code: "serumen", label: "Serumen", caption: "serumen sebagian" },
+  { code: "serumen_sumbatan", label: "Serumen obturan", caption: "membran tertutup" },
+  { code: "kelainan_membran", label: "Membran tidak intak", caption: "tidak utuh" },
+  { code: "membran_sekret", label: "Sekret", caption: "ada sekret" },
+  { code: "visualisasi_tidak_memungkinkan", label: "Tidak dapat dinilai", caption: "tidak terlihat" },
+];
+
+export const CANAL_CHIPS = EAR_CHIPS.filter((item) => !MEMBRANE_TILES.some((tile) => tile.code === item.code));
+
 export const NOSE_CHIPS: { code: string; label: string }[] = [
   { code: "rinore", label: "Rinore" },
   { code: "deviasi_septum", label: "Deviasi septum" },
