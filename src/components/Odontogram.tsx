@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { archTileRows, crownDirection, rootCount, sextantLabel, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
+import { archTileRows, crownDirection, rootCount, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
 import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
@@ -149,27 +149,6 @@ export function Odontogram(props: {
           </div>
         </div>
       )}
-      <h3>Sextant</h3>
-      <p className="muted">Lokasi sederhana, bukan indeks periodontal WHO.</p>
-      {(["kalkulus", "plak", "gingivitis"] as const).map((code) => (
-        <div key={code} className="chips">
-          <strong>{code === "kalkulus" ? "Karang gigi" : code === "plak" ? "Plak" : "Radang gusi"}</strong>
-          {["S1", "S2", "S3", "S4", "S5", "S6"].map((sextant) => {
-            const existing = props.findings.find((finding) => finding.code === code && finding.sextant === sextant);
-            return (
-              <button
-                type="button"
-                key={sextant}
-                className={existing ? "on" : ""}
-                disabled={props.disabled}
-                onClick={() => existing ? props.onDelete(existing.id) : props.onAdd({ code, location: "sextant", sextant })}
-              >
-                {sextantLabel(sextant)}
-              </button>
-            );
-          })}
-        </div>
-      ))}
       <h3>Kebersihan mulut</h3>
       <div className="chips">
         {(["baik", "sedang", "buruk"] as const).map((value) => (
@@ -193,13 +172,13 @@ export function Odontogram(props: {
       </div>
       <h3>Daftar temuan</h3>
       <ul className="finding-list">
-        {props.findings.map((finding) => (
+        {props.findings.filter((finding) => finding.location !== "sextant").map((finding) => (
           <li key={finding.id}>
-            {FINDING_LABEL[finding.code] ?? finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.sextant || finding.site || finding.hygiene || ""}
+            {FINDING_LABEL[finding.code] ?? finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.site || finding.hygiene || ""}
             <button type="button" className="secondary" disabled={props.disabled} onClick={() => props.onDelete(finding.id)}>Hapus temuan ini</button>
           </li>
         ))}
-        {props.findings.length === 0 && <li>Belum ada temuan.</li>}
+        {props.findings.every((finding) => finding.location === "sextant") && <li>Belum ada temuan.</li>}
       </ul>
     </div>
   );

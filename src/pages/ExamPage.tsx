@@ -7,7 +7,7 @@ import { errorText, newMutationId, rpc, type RpcResult, type SaveState } from ".
 import { queueChecklistToggle, queueFindingDelete, type DentalOp, type FindingDraft } from "../lib/dentalQueue";
 import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
-import type { Hygiene } from "../lib/clinical/odontogram";
+import { affectsDentalOutcome, type Hygiene } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
 import { allChartFdis, chartRows } from "../lib/clinical/fdi";
 import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
@@ -893,7 +893,7 @@ function GigiStatus(props: {
   readOnly: boolean;
   onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
-  const blocking = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik");
+  const blocking = props.exam.findings.filter((finding) => affectsDentalOutcome(finding));
   const savedGigi = props.exam.meta?.section_choices?.gigi;
   const [choice, setChoice] = useState<Choice>(restoredSection(savedGigi, blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset"));
   const [gaps, setGaps] = useState<string[]>([]);

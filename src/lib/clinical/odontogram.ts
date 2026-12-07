@@ -223,6 +223,16 @@ export function assertFindingShape(finding: Omit<DentalFinding, "id">): void {
   if (!ok) throw new ChartError("invalid_shape", "Kombinasi temuan dan lokasi tidak valid.");
 }
 
+/** Stored sextant rows stay in the database. They are not part of the exam, the report, or the outcome. */
+export function isSextantRecord(finding: { location?: string | null }): boolean {
+  return finding.location === "sextant";
+}
+
+export function affectsDentalOutcome(finding: { location?: string | null; code: string; hygiene?: string | null }): boolean {
+  if (isSextantRecord(finding)) return false;
+  return finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik";
+}
+
 export function findingsConflictWithPresence(presence: Presence, finding: Omit<DentalFinding, "id">): boolean {
   if (finding.location !== "gigi" || finding.fdi == null) return false;
   if (!BLOCKED_PRESENCE.has(presence)) return false;

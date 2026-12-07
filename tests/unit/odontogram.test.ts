@@ -10,6 +10,7 @@ import {
   addFindingOnTeeth,
   applyExplicitNormal,
   ChartError,
+  affectsDentalOutcome,
   computeDentalIndex,
   emptyChart,
   removeFinding,
@@ -104,6 +105,8 @@ describe("tooth tiles", () => {
     expect(html).toContain("2 temuan");
     expect(html).not.toContain("0 temuan");
     expect(html).toContain("Tampilkan gigi bungsu (8)");
+    expect(html).not.toContain("Sextant");
+    expect(html).not.toContain("S1 rahang");
     expect(html).toContain('role="switch"');
     expect(html).toContain('data-shape="incisor"');
     expect(html).toContain('data-shape="canine"');
@@ -208,6 +211,49 @@ describe("odontogram findings", () => {
     state = updateFinding(state, filling.id, { code: "tambalan", location: "gigi", fdi: 36, fillingHasCaries: true });
     expect(state.findings).toHaveLength(2);
     expect(state.findings.find((finding) => finding.id === filling.id)?.fillingHasCaries).toBe(true);
+  });
+
+  it("completes a dental exam without a sextant and ignores stored sextant rows", () => {
+    const sextant = { code: "kalkulus" as const, location: "sextant" as const, hygiene: null };
+    expect(affectsDentalOutcome(sextant)).toBe(false);
+    expect(affectsDentalOutcome({ code: "karies", location: "gigi", hygiene: null })).toBe(true);
+    const result = computeDentalIndex({
+      examStatus: "selesai",
+      protocolComplete: true,
+      teeth: [{ fdi: 16, presence: "ada" }],
+      findings: [{ code: "karies", fdi: 16 }],
+    });
+    expect(result.status).toBe("lengkap");
+    const html = renderToStaticMarkup(createElement(Odontogram, {
+      teeth: [{ fdi: 16, presence: "ada" }],
+      findings: [{
+        id: "sx",
+        code: "kalkulus",
+        location: "sextant",
+        fdi: null,
+        sextant: "S5",
+        site: null,
+        fillingHasCaries: null,
+        hygiene: null,
+        malocclusion: null,
+        lesion: null,
+        detail: null,
+      }],
+      disabled: false,
+      explicitNormal: false,
+      protocolComplete: true,
+      indexLabel: "Indeks: lengkap",
+      onAdd: () => {},
+      onDelete: () => {},
+      onPresence: () => {},
+      onHygiene: () => {},
+      onProtocol: () => {},
+      onExplicit: () => {},
+      onFinish: () => {},
+    }));
+    expect(html).not.toContain("Sextant");
+    expect(html).not.toContain("Karang gigi");
+    expect(html).toContain("Belum ada temuan.");
   });
 
   it("does not overwrite findings when marking other teeth explicitly normal", () => {

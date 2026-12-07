@@ -223,8 +223,9 @@ function sectionLines(exam: ReportExam): string[] {
     for (const tooth of missing) {
       lines.push(`${toothLayLabel(tooth.fdi)}: ${PRESENCE_LABEL[tooth.presence] ?? tooth.presence}`);
     }
-    if (exam.dental.findings.length === 0) lines.push("Tidak ada temuan gigi yang dicatat.");
-    for (const finding of exam.dental.findings) lines.push(dentalLine(finding));
+    const visibleFindings = exam.dental.findings.filter((finding) => finding.location !== "sextant");
+    if (visibleFindings.length === 0) lines.push("Tidak ada temuan gigi yang dicatat.");
+    for (const finding of visibleFindings) lines.push(dentalLine(finding));
     if (exam.dental.indexStatus === "lengkap" && exam.dental.dmft && exam.dental.DMFT) {
       lines.push(
         `dmft (gigi susu): d=${exam.dental.dmft.d} m=${exam.dental.dmft.m} f=${exam.dental.dmft.f} jumlah=${exam.dental.dmft.total}`,

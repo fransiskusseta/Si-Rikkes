@@ -54,6 +54,7 @@ describe("report wording", () => {
     expect(text).toContain("DMFT (gigi tetap): D=2 M=0 F=1 jumlah=3");
     expect(text).toContain("Sisa akar");
     expect(text).toContain("Karang gigi");
+    expect(text).not.toMatch(/S5|Maloklusi|S1 rahang/);
     const partial = buildSections(
       toReportStudent(buildStudents().find((student) => student.participantNo === "K1-04")!).exams,
     );

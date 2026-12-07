@@ -102,7 +102,7 @@ PDF dibuat di peramban petugas cetak. Tidak ada server aplikasi.
 - Tombol eksplisit hanya mengisi status "ada" pada gigi yang belum punya status dan tidak menghapus temuan.
 - Satu akun hanya satu peran per kegiatan. Yang mengisi adalah petugas pos; yang mengesahkan adalah verifikator atau admin.
 - Koordinator melihat angka, bukan nama. Petugas cetak melihat rincian klinis hanya setelah pengesahan; sebelum itu laporan menulis "Menunggu pengesahan".
-- Sextant adalah lokasi singkat, bukan CPI WHO. Baik/sedang/buruk belum memakai kriteria dokter gigi yang ditandatangani.
+- Penilaian sextant tidak dipakai. Odontogram yang menentukan kelengkapan gigi. Baris sextant yang sudah tersimpan tidak dihapus dan tidak ditampilkan.
 - Batas simpan antropometri: berat lebih dari 2 kg dan kurang dari 200 kg; tinggi lebih dari 40 cm dan kurang dari 220 cm. Di luar itu ditolak. Nilai ekstrem di dalam batas hanya peringatan.
 - Pembagian kelompok memakai asumsi spec: kelas 2 dan 5 dibelah 13 dan 12 siswa. Daftar asli yang menentukan.
 - Pendengaran "normal" hanya jika pemeriksaan dilakukan, metode terisi, dan kedua telinga punya hasil.

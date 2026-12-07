@@ -40,6 +40,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206250000_print_umum_section_choices.sql");
   psqlFile("supabase/migrations/20261207023000_dmft_by_finding.sql");
   psqlFile("supabase/migrations/20261207033000_record_prints.sql");
+  psqlFile("supabase/migrations/20261207160000_dashboard_ignores_sextant.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -837,6 +838,7 @@ await check("dashboard counts and name lists follow the role", async () => {
   assert(!JSON.stringify(dash).includes("Siswa Sintetik"), "aggregate payload contains a name");
   const karies = dash.findings.find((row) => row.station === "gigi" && row.code === "karies");
   assert(karies && karies.denominator >= karies.numerator && karies.denominator > 0, JSON.stringify(karies));
+  assert(!dash.findings.some((row) => row.code === "maloklusi"), "sextant-only maloklusi must not be counted");
   await expectError(
     () => asRole("authenticated", koordinator, (client) => client.query("select * from public.incomplete_participants($1::uuid)", [ids.event])),
     "42501",
@@ -856,6 +858,55 @@ await check("dashboard counts and name lists follow the role", async () => {
     return rows.rowCount;
   });
   assert(missingForUmum === 0, "general station is already finished for K1-02");
+});
+
+await check("a stored sextant finding does not change the progress count or the index", async () => {
+  const examId = await withClient(async (client) => {
+    const exam = await client.query(
+      `select e.id from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K3-01' and s.code = 'gigi'`,
+    );
+    const id = exam.rows[0].id;
+    await client.query(
+      `insert into public.dental_findings (examination_id, finding_code, location_type, sextant)
+       values ($1, 'kalkulus', 'sextant', 'S5')`,
+      [id],
+    );
+    return id;
+  });
+  try {
+    const result = await withClient(async (client) => {
+      const beforeIndex = await client.query("select index_status from public.dental_exam_meta where examination_id = $1", [examId]);
+      await client.query("update public.dental_exam_meta set index_note = index_note where examination_id = $1", [examId]);
+      const afterIndex = await client.query("select index_status from public.dental_exam_meta where examination_id = $1", [examId]);
+      const toothOnly = await client.query(
+        `select count(distinct e.participant_id)::int as n
+         from public.dental_findings f
+         join public.examinations e on e.id = f.examination_id
+         where e.event_id = $1 and e.status = 'selesai' and f.finding_code = 'kalkulus' and f.location_type <> 'sextant'`,
+        [ids.event],
+      );
+      const stored = await client.query(
+        "select count(*)::int as n from public.dental_findings where examination_id = $1 and location_type = 'sextant'",
+        [examId],
+      );
+      return {
+        stored: stored.rows[0].n,
+        toothOnly: toothOnly.rows[0].n,
+        indexBefore: beforeIndex.rows[0].index_status,
+        indexAfter: afterIndex.rows[0].index_status,
+      };
+    });
+    const dash = await asRole("authenticated", koordinator, (client) => client.query("select public.dashboard_aggregate($1::uuid) as result", [ids.event]));
+    const kalkulus = dash.rows[0].result.findings.find((row) => row.station === "gigi" && row.code === "kalkulus");
+    assert(result.stored === 1, "sextant row should remain stored");
+    assert((kalkulus ? kalkulus.numerator : 0) === result.toothOnly, JSON.stringify({ ...result, numerator: kalkulus?.numerator }));
+    assert(result.indexBefore === result.indexAfter && result.indexAfter === "lengkap", JSON.stringify(result));
+  } finally {
+    await withClient((client) => client.query("delete from public.dental_findings where examination_id = $1 and location_type = 'sextant'", [examId]));
+  }
 });
 
 await check("print and export are role gated", async () => {
@@ -1357,6 +1408,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206250000_print_umum_section_choices.sql",
     "supabase/migrations/20261207023000_dmft_by_finding.sql",
     "supabase/migrations/20261207033000_record_prints.sql",
+    "supabase/migrations/20261207160000_dashboard_ignores_sextant.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);
