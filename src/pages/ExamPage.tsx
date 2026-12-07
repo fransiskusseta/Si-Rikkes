@@ -18,7 +18,6 @@ import {
   EAR_CHIPS,
   hearingPayload,
   NOSE_CHIPS,
-  suggestAnjuran,
   thtFindings,
   thtSummary,
   type Choice,
@@ -28,8 +27,10 @@ import {
   type TonsilGrade,
   tonsilGradeFromCode,
 } from "../lib/clinical/tapExam";
+import { AnjuranLine, GapAlert, RequiredMark } from "../components/RequiredMark";
 import { TonsilGrades } from "../components/TonsilGrade";
 import { TympanicPicker } from "../components/TympanicMembrane";
+import { currentAnjuran, loadAnjuranTemplates, useAnjuran } from "../lib/anjuranTemplates";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
 import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
@@ -79,6 +80,7 @@ export function ExamPage() {
   const findingsMirror = useRef<ExamBundle["findings"] | null>(null);
   const drainRef = useRef<() => Promise<void>>(async () => {});
   const wrongStation = examEntryTarget(membership.role, membership.stationCode, eventId, station);
+  useEffect(() => { void loadAnjuranTemplates(); }, []);
   useClearOnSignOut(() => {
     setStudent(null);
     setExam(null);
@@ -470,7 +472,7 @@ export function ExamPage() {
                 p_expected_version: version,
                 p_mutation_id: newMutationId(),
                 p_outcome: outcome,
-                p_recommendation: outcome === "normal" ? "Tidak perlu tindak lanjut" : "Rujuk untuk perawatan gigi",
+                p_recommendation: currentAnjuran("gigi", outcome),
                 p_normal_explicit: outcome === "normal",
                 p_payload: {
                   station: "gigi",
@@ -527,6 +529,8 @@ function GeneralForm(props: {
   const [umumGaps, setUmumGaps] = useState<string[]>([]);
   const [other, setOther] = useState(props.exam.general?.other_findings ?? "");
   const check = validateAnthropometry(weight === "" ? null : Number(weight), height === "" ? null : Number(height));
+  const umumOutcome = keluhanChoice === "unset" || fisikChoice === "unset" ? null : keluhanChoice === "abnormal" || fisikChoice === "abnormal" ? "kelainan" as const : "normal" as const;
+  const umumAnjuran = useAnjuran("umum", umumOutcome);
   const saved = props.exam.general;
   const view = anthropometryView({
     weightText: weight,
@@ -568,7 +572,7 @@ function GeneralForm(props: {
           p_expected_version: version,
           p_mutation_id: newMutationId(),
           p_outcome: derived.outcome,
-          p_recommendation: derived.outcome === "normal" ? "Tidak perlu tindak lanjut" : "Perlu evaluasi sesuai temuan",
+          p_recommendation: umumAnjuran || currentAnjuran("umum", derived.outcome as "normal" | "kelainan"),
           p_normal_explicit: derived.outcome === "normal",
           p_payload: {
             station: "umum",
@@ -583,27 +587,34 @@ function GeneralForm(props: {
       ]);
     }}>
       <h3>Umum</h3>
-      <label>Berat (kg)<input inputMode="decimal" value={weight} disabled={props.readOnly} onChange={(event) => setWeight(event.target.value)} /></label>
-      <label>Tinggi (cm)<input inputMode="decimal" value={height} disabled={props.readOnly} onChange={(event) => setHeight(event.target.value)} /></label>
+      <RequiredMark label="Berat (kg)" answered={weight.trim() !== ""}>
+        <input inputMode="decimal" aria-label="Berat (kg)" value={weight} disabled={props.readOnly} onChange={(event) => setWeight(event.target.value)} />
+      </RequiredMark>
+      <RequiredMark label="Tinggi (cm)" answered={height.trim() !== ""}>
+        <input inputMode="decimal" aria-label="Tinggi (cm)" value={height} disabled={props.readOnly} onChange={(event) => setHeight(event.target.value)} />
+      </RequiredMark>
       <label>IMT/BMI (kg/m²)<input readOnly aria-label="IMT" value={view.bmiText} /></label>
       <label>z IMT/U<input readOnly aria-label="z IMT/U" value={view.zText} /></label>
       <p><strong>{STATUS_GIZI_HEADING}</strong><br />{view.statusText}</p>
       {check.errors.map((item) => <p key={item} className="danger">{item}</p>)}
       {props.warnings.map((item) => <p key={item} className="warn">{item}</p>)}
-      <h4>Keluhan</h4>
+      <RequiredMark label="Keluhan" answered={keluhanChoice !== "unset" && (keluhanChoice !== "abnormal" || complaint.trim() !== "")}>
       <div className="tap-pair">
-        <button type="button" className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint((current) => current.trim() ? current : "Tidak ada keluhan"); }}>Normal</button>
-        <button type="button" className={keluhanChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("abnormal"); setComplaint((current) => current === "Tidak ada keluhan" ? "" : current); }}>Ada kelainan</button>
+        <button type="button" aria-pressed={keluhanChoice === "normal"} className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint((current) => current.trim() ? current : "Tidak ada keluhan"); }}>Normal</button>
+        <button type="button" aria-pressed={keluhanChoice === "abnormal"} className={keluhanChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("abnormal"); setComplaint((current) => current === "Tidak ada keluhan" ? "" : current); }}>Ada kelainan</button>
       </div>
+      </RequiredMark>
       {(keluhanChoice === "abnormal" || (complaint.trim() !== "" && complaint.trim() !== "Tidak ada keluhan")) && <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>}
-      <h4>Pemeriksaan fisik</h4>
+      <RequiredMark label="Pemeriksaan fisik" answered={fisikChoice !== "unset" && (fisikChoice !== "abnormal" || physical.trim() !== "")}>
       <div className="tap-pair">
-        <button type="button" className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical((current) => current.trim() ? current : "Tidak ada kelainan"); }}>Normal</button>
-        <button type="button" className={fisikChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("abnormal"); setPhysical((current) => current === "Tidak ada kelainan" ? "" : current); }}>Ada kelainan</button>
+        <button type="button" aria-pressed={fisikChoice === "normal"} className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical((current) => current.trim() ? current : "Tidak ada kelainan"); }}>Normal</button>
+        <button type="button" aria-pressed={fisikChoice === "abnormal"} className={fisikChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("abnormal"); setPhysical((current) => current === "Tidak ada kelainan" ? "" : current); }}>Ada kelainan</button>
       </div>
+      </RequiredMark>
       {(fisikChoice === "abnormal" || (physical.trim() !== "" && physical.trim() !== "Tidak ada kelainan")) && <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>}
       <label>Catatan<textarea value={other} disabled={props.readOnly} onChange={(event) => setOther(event.target.value)} /></label>
-      {umumGaps.length > 0 && <p role="alert">Masih kosong: {umumGaps.join(", ")}.</p>}
+      <AnjuranLine text={umumAnjuran} />
+      <GapAlert gaps={umumGaps} />
       <button type="submit" disabled={props.readOnly || !check.ok}>Simpan</button>
     </form>
   );
@@ -648,13 +659,11 @@ function EntForm(props: {
   const [tonsil, setTonsil] = useState<{ kanan: TonsilGrade | null; kiri: TonsilGrade | null }>({ kanan: initialTonsil("kanan"), kiri: initialTonsil("kiri") });
   const [throatFindings, setThroatFindings] = useState(props.exam.entFindings.filter((item) => item.code === "faringitis" || (item.code === "lainnya" && item.side === "tenggorok")).map((item) => item.code));
   const [notes, setNotes] = useState(props.exam.ent?.notes ?? "");
-  const [anjuran, setAnjuran] = useState(props.exam.anjuran_text || props.exam.recommendation || "");
-  const [anjuranEdited, setAnjuranEdited] = useState(Boolean(props.exam.anjuran_text));
   const [gaps, setGaps] = useState<string[]>([]);
   const state: ThtState = { ear, earFindings, hearing, method, methodNote, hear, nose, noseFindings, tonsil, throatFindings };
   const summary = thtSummary(state);
-  const suggested = suggestAnjuran(state);
-  const shownAnjuran = anjuranEdited ? anjuran : suggested || anjuran;
+  const thtOutcome = deriveTht(state).outcome;
+  const thtAnjuran = useAnjuran("tht", thtOutcome);
 
   function toggleEar(side: "kanan" | "kiri", code: string) {
     setEarFindings((current) => current.some((item) => item.code === code && item.side === side)
@@ -682,7 +691,7 @@ function EntForm(props: {
           p_expected_version: version,
           p_mutation_id: newMutationId(),
           p_outcome: derived.outcome,
-          p_recommendation: shownAnjuran || null,
+          p_recommendation: thtAnjuran || currentAnjuran("tht", derived.outcome as "normal" | "kelainan"),
           p_normal_explicit: derived.outcome === "normal",
           p_payload: {
             station: "tht",
@@ -704,11 +713,12 @@ function EntForm(props: {
       <h3>THT</h3>
       <div className="two-col">
         {(["kanan", "kiri"] as const).map((side) => (
-          <section key={side}>
+          <section key={side} className={ear[side] === "unset" ? "need" : ""}>
             <h4>Telinga {side}</h4>
+            {ear[side] === "unset" && <span className="wajib">Wajib</span>}
             <div className="tap-pair">
-              <button type="button" className={ear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
-              <button type="button" className={ear[side] === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "abnormal" }))}>Ada kelainan</button>
+              <button type="button" aria-pressed={ear[side] === "normal"} className={ear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
+              <button type="button" aria-pressed={ear[side] === "abnormal"} className={ear[side] === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setEar((current) => ({ ...current, [side]: "abnormal" }))}>Ada kelainan</button>
             </div>
             <TympanicPicker
               sideLabel={`Membran timpani ${side}`}
@@ -731,36 +741,46 @@ function EntForm(props: {
           </section>
         ))}
       </div>
+      <div className={hearing === "unset" || (hearing === "ya" && !method) ? "need" : ""}>
       <h4>Pendengaran</h4>
+      {hearing === "unset" && <span className="wajib">Wajib</span>}
       <div className="tap-pair">
-        <button type="button" className={hearing === "ya" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("ya")}>Dilakukan</button>
-        <button type="button" className={hearing === "tidak" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("tidak")}>Tidak dilakukan</button>
+        <button type="button" aria-pressed={hearing === "ya"} className={hearing === "ya" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("ya")}>Dilakukan</button>
+        <button type="button" aria-pressed={hearing === "tidak"} className={hearing === "tidak" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHearing("tidak")}>Tidak dilakukan</button>
       </div>
       {hearing === "ya" && (
         <>
           <div className="chips">
             {(["tes bisik", "garpu tala", "lainnya"] as const).map((item) => (
-              <button type="button" key={item} className={method === item ? "on" : ""} disabled={props.readOnly} onClick={() => setMethod(item)}>{item}</button>
+              <button type="button" key={item} aria-pressed={method === item} className={method === item ? "on" : ""} disabled={props.readOnly} onClick={() => setMethod(item)}>{item}</button>
             ))}
+            {!method && <span className="wajib">Wajib</span>}
           </div>
           {method === "lainnya" && <label>Metode lain<input value={methodNote} disabled={props.readOnly} onChange={(event) => setMethodNote(event.target.value)} /></label>}
           <div className="two-col">
             {(["kanan", "kiri"] as const).map((side) => (
               <section key={side}>
                 <h4>Hasil {side}</h4>
+                <div className={hear[side] === "unset" ? "need" : ""}>
                 <div className="tap-pair">
-                  <button type="button" className={hear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
-                  <button type="button" className={hear[side] === "curiga_gangguan" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "curiga_gangguan" }))}>Curiga gangguan</button>
+                  <button type="button" aria-pressed={hear[side] === "normal"} className={hear[side] === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "normal" }))}>Normal</button>
+                  <button type="button" aria-pressed={hear[side] === "curiga_gangguan"} className={hear[side] === "curiga_gangguan" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setHear((current) => ({ ...current, [side]: "curiga_gangguan" }))}>Curiga gangguan</button>
+                </div>
+                {hear[side] === "unset" && <span className="wajib">Wajib</span>}
                 </div>
               </section>
             ))}
           </div>
         </>
       )}
+      </div>
+      <div className={nose === "unset" ? "need" : ""}>
       <h4>Hidung</h4>
+      {nose === "unset" && <span className="wajib">Wajib</span>}
       <div className="tap-pair">
-        <button type="button" className={nose === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setNose("normal")}>Normal</button>
-        <button type="button" className={nose === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setNose("abnormal")}>Ada kelainan</button>
+        <button type="button" aria-pressed={nose === "normal"} className={nose === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setNose("normal")}>Normal</button>
+        <button type="button" aria-pressed={nose === "abnormal"} className={nose === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setNose("abnormal")}>Ada kelainan</button>
+      </div>
       </div>
       {nose === "abnormal" && (
         <div className="chips">
@@ -771,19 +791,25 @@ function EntForm(props: {
       )}
       <h4>Tenggorok</h4>
       <div className="two-col">
-        <TonsilGrades sideLabel="Tonsil kanan" value={tonsil.kanan} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kanan: grade }))} />
-        <TonsilGrades sideLabel="Tonsil kiri" value={tonsil.kiri} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kiri: grade }))} />
+        <div className={tonsil.kanan == null ? "need" : ""}>
+          {tonsil.kanan == null && <span className="wajib">Wajib</span>}
+          <TonsilGrades sideLabel="Tonsil kanan" value={tonsil.kanan} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kanan: grade }))} />
+        </div>
+        <div className={tonsil.kiri == null ? "need" : ""}>
+          {tonsil.kiri == null && <span className="wajib">Wajib</span>}
+          <TonsilGrades sideLabel="Tonsil kiri" value={tonsil.kiri} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kiri: grade }))} />
+        </div>
       </div>
       {(tonsilAbnormalSide(tonsil.kanan) || tonsilAbnormalSide(tonsil.kiri)) && (
         <div className="chips">
-          <button type="button" className={throatFindings.includes("faringitis") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("faringitis") ? current.filter((code) => code !== "faringitis") : [...current, "faringitis"])}>Faringitis</button>
-          <button type="button" className={throatFindings.includes("lainnya") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("lainnya") ? current.filter((code) => code !== "lainnya") : [...current, "lainnya"])}>Lainnya</button>
+          <button type="button" aria-pressed={throatFindings.includes("faringitis")} className={throatFindings.includes("faringitis") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("faringitis") ? current.filter((code) => code !== "faringitis") : [...current, "faringitis"])}>Faringitis</button>
+          <button type="button" aria-pressed={throatFindings.includes("lainnya")} className={throatFindings.includes("lainnya") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("lainnya") ? current.filter((code) => code !== "lainnya") : [...current, "lainnya"])}>Lainnya</button>
         </div>
       )}
       <label>Catatan<textarea value={notes} disabled={props.readOnly} onChange={(event) => setNotes(event.target.value)} /></label>
       {summary && <p>{summary}</p>}
-      {gaps.length > 0 && <p role="alert">Masih kosong: {gaps.join(", ")}.</p>}
-      <label>Anjuran<textarea value={shownAnjuran} disabled={props.readOnly} onChange={(event) => { setAnjuranEdited(true); setAnjuran(event.target.value); }} /></label>
+      <AnjuranLine text={thtAnjuran} />
+      <GapAlert gaps={gaps} />
       <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );
@@ -808,6 +834,8 @@ function EyeForm(props: {
   const osOk = os === "" || isValidVisus(os);
   const findings = eyeAutoFindings(od, os, strabismus);
   const conclusion = eyeConclusion(od, os, strabismus);
+  const mataOutcome = !od.trim() || !os.trim() ? null : findings.length > 0 ? "kelainan" as const : strabismus === "tidak" ? "normal" as const : null;
+  const mataAnjuran = useAnjuran("mata", mataOutcome);
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
@@ -831,7 +859,7 @@ function EyeForm(props: {
           p_expected_version: version,
           p_mutation_id: newMutationId(),
           p_outcome: derived.outcome,
-          p_recommendation: derived.outcome === "kelainan" ? "Rujuk untuk pemeriksaan mata" : "Tidak perlu tindak lanjut",
+          p_recommendation: mataAnjuran || currentAnjuran("mata", derived.outcome as "normal" | "kelainan"),
           p_normal_explicit: derived.outcome === "normal",
           p_payload: {
             station: "mata",
@@ -849,13 +877,19 @@ function EyeForm(props: {
     }}>
       <h3>Mata</h3>
       <div className="two-col">
-        <VisusPicker label="Visus kanan" value={od} disabled={props.readOnly} onChange={setOd} />
-        <VisusPicker label="Visus kiri" value={os} disabled={props.readOnly} onChange={setOs} />
+        <div className={od.trim() ? "" : "need"}>
+          {!od.trim() && <span className="wajib">Wajib</span>}
+          <VisusPicker label="Visus kanan" value={od} disabled={props.readOnly} onChange={setOd} />
+        </div>
+        <div className={os.trim() ? "" : "need"}>
+          {!os.trim() && <span className="wajib">Wajib</span>}
+          <VisusPicker label="Visus kiri" value={os} disabled={props.readOnly} onChange={setOs} />
+        </div>
       </div>
       {!odOk && <p className="danger">Visus kanan tidak dikenali.</p>}
       {!osOk && <p className="danger">Visus kiri tidak dikenali.</p>}
-      <fieldset className="membrane-col">
-        <legend>Metode</legend>
+      <fieldset className={method.trim() ? "membrane-col" : "membrane-col need"}>
+        <legend>Metode {!method.trim() && <span className="wajib">Wajib</span>}</legend>
         <div className="chips">
           {EYE_METHODS.map((item) => (
             <button type="button" key={item} className={method === item ? "on" : ""} disabled={props.readOnly} aria-pressed={method === item} onClick={() => setMethod(item)}>{item}</button>
@@ -871,8 +905,8 @@ function EyeForm(props: {
           <option value="dengan_koreksi">Dengan koreksi</option>
         </select>
       </label>
-      <fieldset className="membrane-col">
-        <legend>Strabismus</legend>
+      <fieldset className={strabismus === "unset" ? "membrane-col need" : "membrane-col"}>
+        <legend>Strabismus {strabismus === "unset" && <span className="wajib">Wajib</span>}</legend>
         <div className="tap-pair">
           <button type="button" className={strabismus === "tidak" ? "on-normal" : ""} disabled={props.readOnly} aria-pressed={strabismus === "tidak"} onClick={() => setStrabismus("tidak")}>Tidak ada</button>
           <button type="button" className={strabismus === "ada" ? "on-abnormal" : ""} disabled={props.readOnly} aria-pressed={strabismus === "ada"} onClick={() => setStrabismus("ada")}>Ada</button>
@@ -880,7 +914,8 @@ function EyeForm(props: {
       </fieldset>
       <h4>Kesimpulan</h4>
       {conclusion && <p>{conclusion}</p>}
-      {mataGaps.length > 0 && <p role="alert">Masih kosong: {mataGaps.join(", ")}.</p>}
+      <AnjuranLine text={mataAnjuran} />
+      <GapAlert gaps={mataGaps} />
       <button type="submit" disabled={props.readOnly || !odOk || !osOk}>Simpan</button>
     </form>
   );
@@ -923,7 +958,8 @@ function GigiStatus(props: {
   const savedGigi = props.exam.meta?.section_choices?.gigi;
   const [choice, setChoice] = useState<Choice>(restoredSection(savedGigi, blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset"));
   const [gaps, setGaps] = useState<string[]>([]);
-  const [anjuran, setAnjuran] = useState(props.exam.recommendation ?? "");
+  const gigiOutcome = choice === "unset" || (choice === "abnormal" && blocking.length === 0) ? null : choice === "abnormal" || blocking.length > 0 ? "kelainan" as const : "normal" as const;
+  const gigiAnjuran = useAnjuran("gigi", gigiOutcome);
   const summary = blocking.map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
   return (
     <form className="card" onSubmit={(event) => {
@@ -943,7 +979,7 @@ function GigiStatus(props: {
       setGaps([]);
       const chart = chartRows("permanen");
       const fdis = props.exam.teeth.length > 0 ? props.exam.teeth.map((tooth) => tooth.fdi) : [...chart.upper.flat(), ...chart.lower.flat()];
-      const recommendation = derived.outcome === "kelainan" ? (anjuran || "Rujuk untuk perawatan gigi") : "Tidak perlu tindak lanjut";
+      const recommendation = gigiAnjuran || currentAnjuran("gigi", derived.outcome as "normal" | "kelainan");
       props.onSave([
         (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
@@ -961,13 +997,15 @@ function GigiStatus(props: {
       ]);
     }}>
       <h3>Gigi dan mulut</h3>
+      <RequiredMark label="Hasil gigi" answered={choice !== "unset"}>
       <div className="tap-pair">
-        <button type="button" className={choice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setChoice("normal")}>Tidak ada temuan gigi/mulut</button>
-        <button type="button" className={choice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setChoice("abnormal")}>Ada kelainan</button>
+        <button type="button" aria-pressed={choice === "normal"} className={choice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setChoice("normal")}>Tidak ada temuan gigi/mulut</button>
+        <button type="button" aria-pressed={choice === "abnormal"} className={choice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setChoice("abnormal")}>Ada kelainan</button>
       </div>
+      </RequiredMark>
       {summary && <p>{summary}</p>}
-      {gaps.length > 0 && <p role="alert">Masih kosong: {gaps.join(", ")}.</p>}
-      <label>Anjuran<textarea value={anjuran} disabled={props.readOnly} onChange={(event) => setAnjuran(event.target.value)} /></label>
+      <AnjuranLine text={gigiAnjuran} />
+      <GapAlert gaps={gaps} />
       <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );

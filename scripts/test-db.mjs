@@ -42,6 +42,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261207033000_record_prints.sql");
   psqlFile("supabase/migrations/20261207160000_dashboard_ignores_sextant.sql");
   psqlFile("supabase/migrations/20261207210000_visus_4_60.sql");
+  psqlFile("supabase/migrations/20261207230000_anjuran_templates.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -1186,14 +1187,56 @@ await check("THT save stores findings and Ada kelainan together, including expli
   assert(saved.rejected, "a mismatched station must not commit");
   assert(saved.row.status === "selesai" && saved.row.outcome === "kelainan", JSON.stringify(saved.row));
   assert(saved.row.recommendation === "rujukan", saved.row.recommendation);
-  assert(String(saved.row.anjuran_text).includes("serumen obturan"), saved.row.anjuran_text);
+  assert(saved.row.anjuran_text === "Rujuk sesuai temuan pemeriksaan THT", saved.row.anjuran_text);
   assert(saved.row.hearing_impression === "normal", saved.row.hearing_impression);
   assert(saved.row.section_choices.telinga_kanan === "normal" && saved.row.section_choices.hidung === "normal", JSON.stringify(saved.row.section_choices));
   assert(saved.findings.some((item) => item.code === "serumen_sumbatan" && item.side === "kiri"), JSON.stringify(saved.findings));
   assert(saved.findings.some((item) => item.code === "tonsil_t1" && item.side === "kanan"), JSON.stringify(saved.findings));
   assert(saved.findings.some((item) => item.code === "tonsil_t3" && item.side === "kiri"), JSON.stringify(saved.findings));
-  assert(saved.result.exam.status === "selesai" && saved.result.exam.anjuran_text.includes("serumen obturan"), JSON.stringify(saved.result.exam));
+  assert(saved.result.exam.status === "selesai" && saved.result.exam.anjuran_text === "Rujuk sesuai temuan pemeriksaan THT", JSON.stringify(saved.result.exam));
   assert(saved.result.exam.ent_findings.some((item) => item.code === "serumen_sumbatan"), JSON.stringify(saved.result.exam.ent_findings));
+});
+
+await check("anjuran templates are readable by staff and writable only by an active admin", async () => {
+  const seen = await asRole("authenticated", gigi, (client) => client.query(
+    "select body from public.anjuran_templates where station_code = 'mata' and outcome = 'kelainan'",
+  ));
+  assert(seen.rows[0].body === "Konsultasi ke poli mata RSAL dr. Midiyato Suratani", seen.rows[0].body);
+  const listed = await asRole("authenticated", gigi, (client) => client.query("select public.list_anjuran_templates() as rows"));
+  assert(listed.rows[0].rows.length === 8, JSON.stringify(listed.rows[0].rows));
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query("update public.anjuran_templates set body = 'diubah petugas'")),
+    "42501",
+  );
+  await expectError(
+    () => asRole("authenticated", gigi, (client) => client.query("select public.set_anjuran_template('mata','kelainan','Kalimat petugas')")),
+    "42501",
+  );
+  await expectError(
+    () => asRole("authenticated", admin, (client) => client.query("select public.set_anjuran_template('mata','kelainan','')")),
+    "23514",
+  );
+  const edited = await asRole("authenticated", admin, async (client) => {
+    const exam = await client.query(
+      `select e.anjuran_text from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K2-01' and s.code = 'mata'`,
+    );
+    await client.query("select public.set_anjuran_template('mata','kelainan','Kalimat admin yang baru')");
+    const after = await client.query(
+      `select e.anjuran_text from public.examinations e
+       join public.participants p on p.id = e.participant_id
+       join public.event_stations s on s.id = e.station_id
+       where p.participant_no = 'K2-01' and s.code = 'mata'`,
+    );
+    const audit = await client.query("select count(*)::int as n from public.audit_events where action = 'set_anjuran_template'");
+    const stored = await client.query("select body from public.anjuran_templates where station_code = 'mata' and outcome = 'kelainan'");
+    return { before: exam.rows[0].anjuran_text, after: after.rows[0].anjuran_text, audit: audit.rows[0].n, body: stored.rows[0].body };
+  });
+  assert(edited.body === "Kalimat admin yang baru", edited.body);
+  assert(edited.before === edited.after, `stored exam anjuran changed from ${edited.before} to ${edited.after}`);
+  assert(edited.audit === 1, String(edited.audit));
 });
 
 await check("event bootstrap is one payload and open_station_exam returns the station", async () => {
@@ -1411,6 +1454,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261207033000_record_prints.sql",
     "supabase/migrations/20261207160000_dashboard_ignores_sextant.sql",
     "supabase/migrations/20261207210000_visus_4_60.sql",
+    "supabase/migrations/20261207230000_anjuran_templates.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

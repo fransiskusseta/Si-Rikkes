@@ -97,13 +97,30 @@ button.wisdom-switch.on { background: #0f6e56; color: white; }
 .index-pair { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; font-weight: 700; min-width: 0; }
 .index-pair span { min-width: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; }
-.chips button { background: #e7f3ef; color: #0f6e56; max-width: 100%; }
-.chips button.on { background: #0f6e56; color: white; }
+.chips button, .tap-pair button {
+  background: white; color: #1c2430; border: 1.5px solid #8b939a; font-weight: 600; max-width: 100%;
+}
+.chips button.on, .chips button[aria-pressed="true"],
+.tap-pair button.on-normal, .tap-pair button.on-abnormal, .tap-pair button[aria-pressed="true"] {
+  background-color: #0f6e56; color: white; border-color: #0f6e56; font-weight: 700;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='white' d='M6.2 11.2 2.9 7.9l1.1-1.1 2.2 2.2 5-5 1.1 1.1z'/></svg>");
+  background-repeat: no-repeat;
+  background-position: 8px 50%;
+  background-size: 16px 16px;
+  padding-left: 28px;
+}
+.chips button:disabled:not(.on):not([aria-pressed="true"]),
+.tap-pair button:disabled:not(.on-normal):not(.on-abnormal):not([aria-pressed="true"]) {
+  background: #eef1f0; color: #5c6762; border-style: dashed; cursor: not-allowed;
+}
 .tap-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
 .tap-pair > * { min-width: 0; }
-.tap-pair button { min-height: 48px; font-weight: 700; background: #e7f3ef; color: #0f6e56; }
-.tap-pair button.on-normal { background: #0f6e56; color: white; }
-.tap-pair button.on-abnormal { background: #8d1d32; color: white; }
+.tap-pair button { min-height: 48px; }
+.req { min-width: 0; margin: 8px 0; }
+.need { border-left: 4px solid #9a3412; padding-left: 8px; }
+.req-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; }
+.wajib { background: #9a3412; color: white; border-radius: 999px; padding: 1px 8px; font-size: 0.75rem; font-weight: 700; }
+.anjuran-line { overflow-wrap: anywhere; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-width: 0; }
 .two-col > * { min-width: 0; }
 .tonsil-col, .membrane-col { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
@@ -115,12 +132,13 @@ button.picker-tile {
   border: 1px solid var(--line); background: var(--page-bg); color: var(--text);
   display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; position: relative;
 }
-button.picker-tile.on { border-color: var(--selected); box-shadow: inset 0 0 0 2px var(--selected); background: var(--selected-bg); }
+button.picker-tile.on { border-color: #0f6e56; box-shadow: inset 0 0 0 2px #0f6e56; background: #e7f6f1; }
+button.picker-tile:disabled:not(.on) { background: #eef1f0; color: #5c6762; border-style: dashed; }
 button.picker-tile svg { width: min(100%, 88px); height: auto; }
 button.picker-tile .name, button.picker-tile .cap { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
 button.picker-tile .name { font-size: 0.75rem; font-weight: 700; line-height: 1.15; }
 button.picker-tile .cap { font-size: 0.7rem; line-height: 1.15; color: #52605a; }
-button.picker-tile .tick { position: absolute; top: 2px; right: 3px; font-size: 0.75rem; color: var(--selected); font-weight: 700; }
+button.picker-tile .tick { position: absolute; top: 2px; right: 3px; font-size: 0.75rem; color: white; background: #0f6e56; border-radius: 999px; width: 16px; height: 16px; display: grid; place-items: center; font-weight: 700; }
 
 .save-banner { padding: 10px 12px; border-radius: 10px; margin: 8px 0; }
 .save-banner.saving { background: #eef3f8; }

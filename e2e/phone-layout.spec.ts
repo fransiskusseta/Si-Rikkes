@@ -47,6 +47,11 @@ async function openStation(page: Page, station: string) {
         exam: blankExam,
       });
     }
+    if (url.includes("/rpc/list_anjuran_templates")) {
+      return json([
+        { station_code: "mata", outcome: "kelainan", body: "Konsultasi ke poli mata RSAL dr. Midiyato Suratani" },
+      ]);
+    }
     return json([]);
   });
   await page.setViewportSize({ width: 360, height: 800 });
@@ -110,8 +115,12 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
       await expect(page.getByRole("button", { name: "Dugaan refraksi" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Penurunan visus kanan" })).toHaveCount(0);
       const visus = page.getByRole("button", { name: "6/6", exact: true });
-      expect(await visus.count()).toBe(2);
+      expect(await visus.count()).toBeGreaterThanOrEqual(1);
+      await expect(page.getByText("Wajib").first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "3/60", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText("Konsultasi ke poli mata RSAL dr. Midiyato Suratani")).toBeVisible();
       const strabismus = page.getByRole("group", { name: "Strabismus" });
+      await strabismus.screenshot({ path: "/opt/cursor/artifacts/mata-360-strabismus.png" });
       for (const button of [
         visus.first(),
         page.getByRole("button", { name: "<6/60" }).first(),
@@ -127,4 +136,12 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
       }
     }
   }
+  await page.goto(`/#/kegiatan/${eventId}/anjuran`);
+  await expect(page.getByRole("heading", { name: "Template anjuran" })).toBeVisible();
+  await expect(page.locator("textarea").nth(7)).toHaveValue("Konsultasi ke poli mata RSAL dr. Midiyato Suratani");
+  expect(await fits(), await overflowReport(page)).toBe(true);
+  const saveTemplate = page.getByRole("button", { name: "Simpan" }).first();
+  const saveBox = await saveTemplate.boundingBox();
+  expect(saveBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: "/opt/cursor/artifacts/anjuran-templates-360.png" });
 });

@@ -113,5 +113,5 @@ test("THT Simpan sends findings and Ada kelainan in one request", async ({ page 
     expect.objectContaining({ code: "tonsil_t1", side: "kanan" }),
     expect.objectContaining({ code: "tonsil_t3", side: "kiri" }),
   ]));
-  expect(captured.body?.p_recommendation).toContain("serumen obturan");
+  expect(captured.body?.p_recommendation).toBe("Rujuk sesuai temuan pemeriksaan THT");
 });

@@ -26,7 +26,7 @@ export function StaffPage() {
   return (
     <div className="card">
       <h2>Petugas</h2>
-      <p className="muted">Buat akun di Supabase Auth lebih dulu, lalu tempel UUID-nya. Petugas tidak dapat menaikkan perannya sendiri.</p>
+      <p className="muted">Buat akun di Supabase Auth lebih dulu, lalu tempel UUID-nya. Satu kegiatan boleh punya lebih dari satu admin. Petugas tidak dapat menaikkan perannya sendiri.</p>
       <ul>
         {rows.map((row) => {
           const stationCode = Array.isArray(row.event_stations) ? row.event_stations[0]?.code : row.event_stations?.code;
