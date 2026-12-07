@@ -102,16 +102,24 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
     await expect(page.getByRole("button", { name: "Simpan" })).toBeVisible();
     expect(await fits(), `${station} ${await overflowReport(page)}`).toBe(true);
     if (station === "mata") {
-      await expect(page.getByText("Dugaan kelainan refraksi, kedua mata")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Kesimpulan" })).toBeVisible();
+      await expect(page.getByText("Penurunan visus kanan")).toBeVisible();
+      await expect(page.getByText("Dugaan kelainan refraksi, mata kanan")).toBeVisible();
       await expect(page.getByText("dugaan_refraksi")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Ada kelainan" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Dugaan refraksi" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Penurunan visus kanan" })).toHaveCount(0);
       const visus = page.getByRole("button", { name: "6/6", exact: true });
       expect(await visus.count()).toBe(2);
+      const strabismus = page.getByRole("group", { name: "Strabismus" });
       for (const button of [
         visus.first(),
         page.getByRole("button", { name: "<6/60" }).first(),
         page.getByRole("button", { name: "Hitung jari" }).first(),
         page.getByRole("button", { name: "1/300 (goyangan tangan)" }).first(),
         page.getByRole("button", { name: "Snellen" }),
+        strabismus.getByRole("button", { name: "Tidak ada" }),
+        strabismus.getByRole("button", { name: "Ada", exact: true }),
       ]) {
         const box = await button.boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);

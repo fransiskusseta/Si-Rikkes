@@ -33,7 +33,7 @@ import { TympanicPicker } from "../components/TympanicMembrane";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
 import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
-import { autoPenurunan, EYE_METHODS, eyeSummary, isLowVisus, VISUS_LOW, VISUS_MAIN, visusLabel } from "../lib/clinical/eye";
+import { EYE_METHODS, eyeAutoFindings, eyeConclusion, initialStrabismus, isLowVisus, VISUS_LOW, VISUS_MAIN, visusLabel, type StrabismusChoice } from "../lib/clinical/eye";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 
 type ExamBundle = ExamPayload;
@@ -802,19 +802,12 @@ function EyeForm(props: {
   const [os, setOs] = useState(props.exam.eye?.visus_os ?? "");
   const [method, setMethod] = useState(props.exam.eye?.method ?? "Snellen");
   const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
-  const [manual, setManual] = useState(props.exam.eyeFindings.filter((finding) => finding.code !== "penurunan_visus").map((finding) => `${finding.code}|${finding.side}`));
-  const savedMata = props.exam.eye?.section_choices?.mata;
-  const [mataChoice, setMataChoice] = useState<Choice>(restoredSection(savedMata, props.exam.eyeFindings.some((finding) => finding.code !== "penurunan_visus") ? "abnormal" : props.exam.status === "selesai" && props.exam.outcome === "normal" ? "normal" : "unset"));
+  const [strabismus, setStrabismus] = useState<StrabismusChoice>(initialStrabismus(props.exam.status, props.exam.eyeFindings));
   const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
   const osOk = os === "" || isValidVisus(os);
-  const auto = autoPenurunan(od, os);
-  const manualRows = manual.map((item) => {
-    const [code, side] = item.split("|");
-    return { code, side };
-  });
-  const allFindings = [...auto, ...manualRows];
-  const summary = eyeSummary(allFindings);
+  const findings = eyeAutoFindings(od, os, strabismus);
+  const conclusion = eyeConclusion(od, os, strabismus);
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
@@ -823,9 +816,9 @@ function EyeForm(props: {
         sections: [
           { name: "Visus kanan", choice: od.trim() && odOk ? "normal" : "unset" },
           { name: "Visus kiri", choice: os.trim() && osOk ? "normal" : "unset" },
-          { name: "Mata", choice: mataChoice === "abnormal" && manualRows.length === 0 ? "unset" : mataChoice },
+          { name: "Strabismus", choice: strabismus === "unset" ? "unset" : "normal" },
         ],
-        abnormal: allFindings.length > 0,
+        abnormal: findings.length > 0,
       });
       if (derived.outcome == null) {
         setMataGaps(derived.empty);
@@ -848,8 +841,8 @@ function EyeForm(props: {
             visus_od: od || null,
             visus_os: os || null,
             notes: "Tidak ada program pembagian kacamata pada kegiatan ini.",
-            findings: allFindings.map((item) => ({ code: item.code, side: item.side, detail: null })),
-            sections: { mata: mataChoice },
+            findings: findings.map((item) => ({ code: item.code, side: item.side, detail: null })),
+            sections: { mata: derived.outcome === "kelainan" ? "abnormal" : "normal" },
           },
         }),
       ]);
@@ -867,7 +860,7 @@ function EyeForm(props: {
           {EYE_METHODS.map((item) => (
             <button type="button" key={item} className={method === item ? "on" : ""} disabled={props.readOnly} aria-pressed={method === item} onClick={() => setMethod(item)}>{item}</button>
           ))}
-          {method && !EYE_METHODS.includes(method as typeof EYE_METHODS[number]) && (
+          {method && !(EYE_METHODS as readonly string[]).includes(method) && (
             <button type="button" className="on" disabled={props.readOnly} aria-pressed>{method}</button>
           )}
         </div>
@@ -878,27 +871,16 @@ function EyeForm(props: {
           <option value="dengan_koreksi">Dengan koreksi</option>
         </select>
       </label>
-      <h4>Temuan</h4>
-      <div className="chips">
-        <button type="button" className={auto.some((item) => item.side === "OD") ? "on" : ""} disabled aria-disabled="true">Penurunan visus kanan</button>
-        <button type="button" className={auto.some((item) => item.side === "OS") ? "on" : ""} disabled aria-disabled="true">Penurunan visus kiri</button>
-      </div>
-      <div className="tap-pair">
-        <button type="button" className={mataChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setMataChoice("normal"); setManual([]); }}>Normal</button>
-        <button type="button" className={mataChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setMataChoice("abnormal")}>Ada kelainan</button>
-      </div>
-      {mataChoice === "abnormal" && (
-        <div className="chips">
-          {[
-            ["dugaan_refraksi|bilateral", "Dugaan refraksi"],
-            ["strabismus|bilateral", "Strabismus"],
-          ].map(([item, label]) => (
-            <button type="button" key={item} className={manual.includes(item) ? "on" : ""} disabled={props.readOnly} onClick={() => setManual((current) => current.includes(item) ? current.filter((value) => value !== item) : [...current, item])}>{label}</button>
-          ))}
+      <fieldset className="membrane-col">
+        <legend>Strabismus</legend>
+        <div className="tap-pair">
+          <button type="button" className={strabismus === "tidak" ? "on-normal" : ""} disabled={props.readOnly} aria-pressed={strabismus === "tidak"} onClick={() => setStrabismus("tidak")}>Tidak ada</button>
+          <button type="button" className={strabismus === "ada" ? "on-abnormal" : ""} disabled={props.readOnly} aria-pressed={strabismus === "ada"} onClick={() => setStrabismus("ada")}>Ada</button>
         </div>
-      )}
+      </fieldset>
+      <h4>Kesimpulan</h4>
+      {conclusion && <p>{conclusion}</p>}
       {mataGaps.length > 0 && <p role="alert">Masih kosong: {mataGaps.join(", ")}.</p>}
-      <p>{summary || (mataChoice === "normal" ? "Mata: normal" : "")}</p>
       <button type="submit" disabled={props.readOnly || !odOk || !osOk}>Simpan</button>
     </form>
   );

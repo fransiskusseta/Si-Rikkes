@@ -34,11 +34,46 @@ export function visusReduced(value: string): boolean {
   return isLowVisus(trimmed) || trimmed === "NLP";
 }
 
+export type EyeSide = "OD" | "OS" | "bilateral";
+export type StrabismusChoice = "unset" | "tidak" | "ada";
+
 export function autoPenurunan(od: string, os: string): { code: "penurunan_visus"; side: "OD" | "OS" }[] {
   const rows: { code: "penurunan_visus"; side: "OD" | "OS" }[] = [];
   if (visusReduced(od)) rows.push({ code: "penurunan_visus", side: "OD" });
   if (visusReduced(os)) rows.push({ code: "penurunan_visus", side: "OS" });
   return rows;
+}
+
+/** Findings implied by visus and the strabismus answer. Dugaan refraksi follows the same eyes as penurunan visus. */
+export function eyeAutoFindings(
+  od: string,
+  os: string,
+  strabismus: StrabismusChoice,
+): { code: "penurunan_visus" | "dugaan_refraksi" | "strabismus"; side: EyeSide }[] {
+  const rows: { code: "penurunan_visus" | "dugaan_refraksi" | "strabismus"; side: EyeSide }[] = [...autoPenurunan(od, os)];
+  const right = visusReduced(od);
+  const left = visusReduced(os);
+  if (right && left) rows.push({ code: "dugaan_refraksi", side: "bilateral" });
+  else if (right) rows.push({ code: "dugaan_refraksi", side: "OD" });
+  else if (left) rows.push({ code: "dugaan_refraksi", side: "OS" });
+  if (strabismus === "ada") rows.push({ code: "strabismus", side: "bilateral" });
+  return rows;
+}
+
+export function initialStrabismus(status: string, findings: { code: string }[]): StrabismusChoice {
+  if (findings.some((finding) => finding.code === "strabismus")) return "ada";
+  if (status === "selesai") return "tidak";
+  return "unset";
+}
+
+/** Normal only when both eyes are recorded, strabismus is answered, and nothing is abnormal. */
+export function eyeConclusion(od: string, os: string, strabismus: StrabismusChoice): string {
+  const findings = eyeAutoFindings(od, os, strabismus);
+  if (findings.length === 0) {
+    if (od.trim() && os.trim() && strabismus === "tidak") return "Normal";
+    return "";
+  }
+  return eyeSummary(findings);
 }
 
 export function eyeFindingLabel(code: string, side: string): string {
