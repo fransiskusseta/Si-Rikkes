@@ -12,6 +12,7 @@ export function PrintPage() {
   const [officialHtml, setOfficialHtml] = useState("");
   const [approvedIds, setApprovedIds] = useState<{ id: string; participantNo: string }[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const [eventMeta, setEventMeta] = useState<{ name: string; event_date: string; location: string; institution_name: string; school_name: string | null } | null>(null);
 
   useEffect(() => {
@@ -21,6 +22,7 @@ export function PrintPage() {
       if (cancelled) return;
       if (bundle.error || !bundle.data?.event) {
         setMessage(bundle.error ? errorText(bundle.error) : "Gagal memuat laporan.");
+        setReady(true);
         return;
       }
       setEventMeta(bundle.data.event);
@@ -56,6 +58,7 @@ export function PrintPage() {
             complaint: str(general.complaint),
             physical: str(general.physical_findings),
             other: str(general.other_findings),
+            sectionChoices: (general.section_choices && typeof general.section_choices === "object" ? general.section_choices as Record<string, string> : null),
           } : null,
           dental: {
             teeth: ((row.teeth as { fdi: number; presence: string }[]) ?? []),
@@ -130,6 +133,7 @@ export function PrintPage() {
         };
         setHtml(renderReportsHtml(eventInfo, reports));
         setOfficialHtml(renderReportsHtml(eventInfo, buildReports(approvedStudents)));
+        setReady(true);
       }
     })();
     return () => { cancelled = true; };
@@ -161,7 +165,8 @@ export function PrintPage() {
     <div>
       <div className="card">
         <h2>Cetak laporan</h2>
-        <p>{approvedIds.length} siswa sudah disahkan untuk cetak resmi. Pratinjau menampilkan semua siswa, termasuk yang belum diperiksa. Satu siswa mulai di halaman baru.</p>
+        {!ready && <p role="status">Memuat…</p>}
+        {ready && <p>{approvedIds.length} siswa sudah disahkan untuk cetak resmi. Pratinjau menampilkan semua siswa, termasuk yang belum diperiksa. Satu siswa mulai di halaman baru.</p>}
         <p className="muted">Urutkan kertas menurut nomor besar di pojok sebelum memasukkan amplop. Jangan mencetak sebelum pratinjau dicek.</p>
         <div className="row">
           <button type="button" className="secondary" onClick={() => {
@@ -176,7 +181,7 @@ export function PrintPage() {
         </div>
         {message && <p>{message}</p>}
       </div>
-      <iframe id="print-frame" title="Pratinjau laporan" style={{ width: "100%", minHeight: 720, border: "1px solid #ccc", background: "white" }} srcDoc={html} />
+      {ready && <iframe id="print-frame" title="Pratinjau laporan" style={{ width: "100%", minHeight: 720, border: "1px solid #ccc", background: "white" }} srcDoc={html} />}
     </div>
   );
 }

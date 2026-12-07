@@ -61,6 +61,7 @@ export interface ReportExam {
     complaint: string | null;
     physical: string | null;
     other: string | null;
+    sectionChoices?: Record<string, string> | null;
   } | null;
   dental?: {
     teeth: ReportTooth[];
@@ -109,6 +110,7 @@ export interface ReportSection {
   /** Visible status. The word Normal is used only for an explicit, verified normal result. */
   stateLabel: string;
   lines: string[];
+  chartHtml?: string;
 }
 
 export interface ReportSheet {
@@ -146,6 +148,12 @@ function stateLabel(exam: ReportExam): string {
   if (exam.status === "dalam_proses") return "Pemeriksaan belum selesai";
   if (exam.status === "tidak_dilakukan") return "Tidak dilakukan";
   if (!exam.verified) return "Menunggu pengesahan";
+  if (exam.code === "umum" && exam.verified && (exam.status === "selesai")) {
+    const sections = exam.general?.sectionChoices;
+    const explicitFinding = sections?.keluhan === "abnormal" || sections?.fisik === "abnormal";
+    if (explicitFinding) return "Ada temuan";
+    if (sections?.keluhan === "normal" || sections?.fisik === "normal" || exam.outcome === "kelainan" || countsAsNormal(exam)) return "Normal";
+  }
   if (countsAsNormal(exam)) {
     if (exam.code === "tht" && exam.ent && exam.ent.hearingImpression !== "normal") {
       return "Bagian yang diperiksa: normal";
@@ -301,8 +309,20 @@ export function buildSections(exams: ReportExam[]): ReportSection[] {
       title: STATION_TITLE[code],
       stateLabel: stateLabel(exam),
       lines: sectionLines(exam),
+      chartHtml: code === "gigi" ? miniOdontogram(exam) : undefined,
     };
   });
+}
+
+function miniOdontogram(exam: ReportExam): string | undefined {
+  const teeth = exam.dental?.teeth ?? [];
+  const findings = exam.dental?.findings ?? [];
+  if (teeth.length === 0 && findings.length === 0) return undefined;
+  const marked = new Set(findings.filter((finding) => finding.fdi != null).map((finding) => finding.fdi));
+  const row = (ids: number[]) => ids.map((id) => `<span class="${marked.has(id) ? "mark" : ""}">${id}</span>`).join("");
+  const upper = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
+  const lower = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+  return `<div class="mini-chart" aria-label="Odontogram"><div>${row(upper)}</div><div>${row(lower)}</div></div>`;
 }
 
 function estimateLines(sections: ReportSection[]): number {

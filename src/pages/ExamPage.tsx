@@ -9,7 +9,7 @@ import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import type { Hygiene } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
-import { chartRows } from "../lib/clinical/fdi";
+import { allChartFdis, chartRows } from "../lib/clinical/fdi";
 import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
 import {
   deriveSimple,
@@ -30,7 +30,7 @@ import {
 import { TonsilGrades } from "../components/TonsilGrade";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
-import { cachedEvent, studentById } from "../lib/sessionCache";
+import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 
 type ExamBundle = ExamPayload;
@@ -161,6 +161,7 @@ export function ExamPage() {
     }
     setSave("saved");
     setDetail(undefined);
+    invalidateBootstrap(eventId);
   }
 
   async function persistChain(steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) {
@@ -195,6 +196,7 @@ export function ExamPage() {
     }
     setSave("saved");
     setDetail(undefined);
+    invalidateBootstrap(eventId);
   }
 
   function findingBody(finding: FindingDraft) {
@@ -442,6 +444,40 @@ export function ExamPage() {
             const meta = current.meta ?? { explicit_normal_recorded: false, protocol_complete: false, index_status: "tidak_tersedia", dmft_total: null, perm_total: null, index_note: null, section_choices: null };
             enqueueDental({ kind: "protocol", mutationId: newMutationId(), complete }, { ...current, meta: { ...meta, protocol_complete: complete } });
           }}
+          onFinish={() => {
+            const current = examRef.current;
+            if (!current) return;
+            const fdis = allChartFdis();
+            const blocking = current.findings.some((finding) => finding.code !== "kebersihan_mulut");
+            const outcome = blocking ? "kelainan" : "normal";
+            void persistChain([
+              (version) => rpc("record_explicit_normal", {
+                p_examination_id: current.id,
+                p_expected_version: version,
+                p_mutation_id: newMutationId(),
+                p_fdis: fdis,
+              }),
+              (version) => rpc("set_protocol_complete", {
+                p_examination_id: current.id,
+                p_expected_version: version,
+                p_mutation_id: newMutationId(),
+                p_complete: true,
+              }),
+              (version) => rpc("save_station_visit", {
+                p_examination_id: current.id,
+                p_expected_version: version,
+                p_mutation_id: newMutationId(),
+                p_outcome: outcome,
+                p_recommendation: outcome === "normal" ? "Tidak perlu tindak lanjut" : "Rujuk untuk perawatan gigi",
+                p_normal_explicit: outcome === "normal",
+                p_payload: {
+                  station: "gigi",
+                  explicit_fdis: outcome === "normal" ? fdis : null,
+                  sections: { gigi: outcome },
+                },
+              }),
+            ]);
+          }}
           onExplicit={(fdis) => {
             const current = examRef.current;
             if (!current) return;
@@ -554,16 +590,16 @@ function GeneralForm(props: {
       {props.warnings.map((item) => <p key={item} className="warn">{item}</p>)}
       <h4>Keluhan</h4>
       <div className="tap-pair">
-        <button type="button" className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint("Tidak ada keluhan"); }}>Normal</button>
+        <button type="button" className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint((current) => current.trim() ? current : "Tidak ada keluhan"); }}>Normal</button>
         <button type="button" className={keluhanChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("abnormal"); setComplaint((current) => current === "Tidak ada keluhan" ? "" : current); }}>Ada kelainan</button>
       </div>
-      {keluhanChoice === "abnormal" && <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>}
+      {(keluhanChoice === "abnormal" || (complaint.trim() !== "" && complaint.trim() !== "Tidak ada keluhan")) && <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>}
       <h4>Pemeriksaan fisik</h4>
       <div className="tap-pair">
-        <button type="button" className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical("Tidak ada kelainan"); }}>Normal</button>
+        <button type="button" className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical((current) => current.trim() ? current : "Tidak ada kelainan"); }}>Normal</button>
         <button type="button" className={fisikChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("abnormal"); setPhysical((current) => current === "Tidak ada kelainan" ? "" : current); }}>Ada kelainan</button>
       </div>
-      {fisikChoice === "abnormal" && <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>}
+      {(fisikChoice === "abnormal" || (physical.trim() !== "" && physical.trim() !== "Tidak ada kelainan")) && <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>}
       <label>Catatan<textarea value={other} disabled={props.readOnly} onChange={(event) => setOther(event.target.value)} /></label>
       {umumGaps.length > 0 && <p role="alert">Masih kosong: {umumGaps.join(", ")}.</p>}
       <button type="submit" disabled={props.readOnly || !check.ok}>Simpan</button>

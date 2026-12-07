@@ -14,6 +14,7 @@ function sheetHtml(event: ReportEvent, sheet: ReportSheet): string {
       (section) => `<section class="block">
         <h2>${esc(section.title)}</h2>
         <p class="state">${esc(section.stateLabel)}</p>
+        ${section.chartHtml ?? ""}
         <ul>${section.lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>
       </section>`,
     )
@@ -65,6 +66,9 @@ export function renderReportsHtml(event: ReportEvent, reports: BuiltReport[]): s
   ul { margin: 0 0 4px 16px; padding: 0; }
   li { margin: 0; }
   .disclaimer { margin-top: 6px; font-size: 8pt; color: #333; }
+  .mini-chart { font-size: 7pt; line-height: 1.1; margin: 2px 0; color: #666; }
+  .mini-chart div { display: flex; flex-wrap: wrap; gap: 1px 3px; }
+  .mini-chart .mark { color: #8d1d32; font-weight: 700; }
 </style>
 </head>
 <body>

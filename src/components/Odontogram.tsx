@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { archTileRows, chartRows, crownDirection, rootCount, sextantLabel, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
+import { archTileRows, crownDirection, rootCount, sextantLabel, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
 import { PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
@@ -51,6 +51,7 @@ export function Odontogram(props: {
   onHygiene: (hygiene: Hygiene) => void;
   onProtocol: (complete: boolean) => void;
   onExplicit: (fdis: number[]) => void;
+  onFinish: () => void;
 }) {
   const [dentition, setDentition] = useState<Dentition>("permanen");
   const [showEights, setShowEights] = useState(() => wisdomShownInitially(props.findings));
@@ -176,23 +177,18 @@ export function Odontogram(props: {
         ))}
       </div>
       <p>{props.indexLabel}</p>
+      <p className="muted">{indexPlain(props.indexLabel)}</p>
       <div className="row">
         <button
           type="button"
-          className="secondary"
           disabled={props.disabled}
           onClick={() => {
-            const full = chartRows(dentition);
-            const fdis = [...full.upper.flat(), ...full.lower.flat()];
-            if (window.confirm("Gigi pada bagan ini yang belum punya status akan ditandai ada. Temuan yang sudah ada tidak dihapus.")) {
-              props.onExplicit(fdis);
+            if (window.confirm("Gigi yang belum dicatat pada gigi tetap, termasuk gigi 8, dan pada gigi susu akan ditandai ada dan sehat. Temuan yang sudah ada tidak dihapus. Pemeriksaan gigi ditandai selesai dan disimpan.")) {
+              props.onFinish();
             }
           }}
         >
-          Tandai gigi bagan ini yang belum tercatat sebagai diperiksa
-        </button>
-        <button type="button" className="secondary" disabled={props.disabled} onClick={() => props.onProtocol(!props.protocolComplete)}>
-          {props.protocolComplete ? "Protokol lengkap: ya" : "Tandai protokol gigi lengkap"}
+          Selesai periksa gigi — gigi lain sehat
         </button>
       </div>
       <h3>Daftar temuan</h3>
@@ -210,6 +206,12 @@ export function Odontogram(props: {
 }
 
 const TOOTH_BOX = 100;
+
+function indexPlain(label: string): string {
+  if (label.includes("lengkap")) return "Indeks lengkap: gigi yang dicatat sudah cukup, jadi dmft dan DMFT dihitung.";
+  if (label.includes("parsial")) return "Indeks belum lengkap: dmft dan DMFT belum dihitung. Tekan tombol selesai jika gigi lain sehat.";
+  return "Indeks belum tersedia: belum ada gigi yang dicatat, jadi dmft dan DMFT belum dihitung.";
+}
 
 function ToothPaint() {
   return (

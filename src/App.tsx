@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { errorText, rpc } from "./lib/api";
-import { readBootstrap, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
+import { readBootstrap, republishBootstrap, subscribeBootstrap, writeBootstrap, type EventBootstrap } from "./lib/sessionCache";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { AccountsPage } from "./pages/AccountsPage";
@@ -102,7 +102,6 @@ function RequireAuth() {
 
 function EventShell() {
   const { eventId } = useParams();
-  const location = useLocation();
   const navigate = useNavigate();
   const [eventName, setEventName] = useState("");
   const [membership, setMembership] = useState<Membership | null>(null);
@@ -124,12 +123,17 @@ function EventShell() {
       setMissing(false);
     }
     let cancelled = false;
+    let request = 0;
     const refresh = async () => {
+      const mine = ++request;
       const seen = viewEpoch();
       const result = await rpc<EventBootstrap>("event_bootstrap", { p_event_id: eventId });
-      if (cancelled || viewEpoch() !== seen) return;
+      if (cancelled || mine !== request || viewEpoch() !== seen) return;
       if (result.error || !result.data?.membership) {
-        if (known) return;
+        if (readBootstrap(eventId)) {
+          republishBootstrap();
+          return;
+        }
         if (result.error && isSessionFailure(result.error)) setSessionNote(errorText(result.error));
         else if (result.error?.message?.includes("forbidden") || result.error?.code === "42501") setMissing(true);
         else setSessionNote(errorText(result.error));
@@ -141,17 +145,13 @@ function EventShell() {
       setMissing(false);
       setSessionNote(null);
     };
-    if (known) {
-      const onForm = location.pathname.includes("/p/");
-      const timer = window.setTimeout(() => void refresh(), onForm ? 1500 : 0);
-      return () => {
-        cancelled = true;
-        window.clearTimeout(timer);
-      };
-    }
     void refresh();
+    const unsubscribe = subscribeBootstrap(() => {
+      if (!readBootstrap(eventId)) void refresh();
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [eventId]);
 

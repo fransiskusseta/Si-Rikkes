@@ -50,6 +50,51 @@ describe("report wording", () => {
     expect(partial.find((section) => section.code === "gigi")?.lines.join(" ")).not.toContain("jumlah=");
   });
 
+  it("does not treat free-text umum notes as a finding unless Normal or Ada kelainan was chosen", () => {
+    const notes = buildSections([{
+      code: "umum",
+      required: true,
+      status: "selesai",
+      outcome: "kelainan",
+      normalExplicit: false,
+      verified: true,
+      verifierName: null,
+      recommendation: "kontrol_rutin",
+      notDoneReason: null,
+      general: {
+        weightKg: 26,
+        heightCm: 123,
+        bmi: null,
+        complaint: "Sering mengantuk di kelas",
+        physical: "Skrining singkat, tanpa temuan gawat",
+        other: null,
+      },
+    }]);
+    expect(notes.find((section) => section.code === "umum")?.stateLabel).toBe("Normal");
+    expect(notes.find((section) => section.code === "umum")?.lines.join(" ")).toContain("Sering mengantuk di kelas");
+    const chosen = buildSections([{
+      code: "umum",
+      required: true,
+      status: "selesai",
+      outcome: "kelainan",
+      normalExplicit: false,
+      verified: true,
+      verifierName: null,
+      recommendation: "kontrol_rutin",
+      notDoneReason: null,
+      general: {
+        weightKg: 26,
+        heightCm: 123,
+        bmi: null,
+        complaint: "Sering mengantuk di kelas",
+        physical: "Tidak ada kelainan",
+        other: null,
+        sectionChoices: { keluhan: "abnormal", fisik: "normal" },
+      },
+    }]);
+    expect(chosen.find((section) => section.code === "umum")?.stateLabel).toBe("Ada temuan");
+  });
+
   it("sorts one identity per sheet and separates students", () => {
     const sheets = reports.flatMap((report) => report.sheets);
     const seen: string[] = [];

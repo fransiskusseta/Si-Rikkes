@@ -55,7 +55,7 @@ describe("FDI chart", () => {
   it("restores Umum section buttons from saved choices or filled text", () => {
     expect(restoredSection("abnormal", "unset")).toBe("abnormal");
     expect(restoredSection("normal", "unset")).toBe("normal");
-    expect(restoredSection(undefined, textChoice("Sakit kepala", "Tidak ada keluhan"))).toBe("abnormal");
+    expect(restoredSection(undefined, textChoice("Sakit kepala", "Tidak ada keluhan"))).toBe("unset");
     expect(restoredSection(undefined, textChoice("Tidak ada kelainan", "Tidak ada kelainan"))).toBe("normal");
     expect(restoredSection(undefined, textChoice("", "Tidak ada keluhan"))).toBe("unset");
     expect(restoredSection("normal", textChoice("masih ada teks", "Tidak ada keluhan"))).toBe("normal");
@@ -91,6 +91,7 @@ describe("tooth tiles", () => {
       onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
+      onFinish: () => {},
     }));
     expect(archTileRows("permanen")[0].rows[0]).toEqual([17, 16, 15, 14, 13, 12, 11]);
     expect(archTileRows("permanen", true)[0].rows[0][0]).toBe(18);
@@ -154,6 +155,7 @@ describe("tooth tiles", () => {
       onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
+      onFinish: () => {},
     }));
     expect(html).toContain(">18<");
     expect(html).toContain("Sembunyikan gigi bungsu");

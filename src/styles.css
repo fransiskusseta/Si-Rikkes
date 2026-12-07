@@ -48,8 +48,9 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #e4ebe7; v
 .chart { display: grid; gap: 6px; }
 .arch-label { text-align: center; font-weight: 700; margin: 8px 0 4px; }
 .odontogram { padding-left: 6px; padding-right: 6px; }
+.tooth-grid { width: min(100%, 390px); margin-inline: auto; }
 .tooth-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-bottom: 3px; }
-.tooth-row.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tooth-row.five { width: calc(100% * 5 / 7); margin-inline: auto; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .tooth-row.eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
 button.tooth-tile {
   min-width: 0; aspect-ratio: 5 / 8; min-height: 74px; padding: 4px 1px 3px; border-radius: 16px;

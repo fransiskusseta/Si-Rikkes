@@ -142,6 +142,14 @@ export function archTileRows(dentition: Dentition, showThirdMolars = false): { a
   ];
 }
 
+/** Every FDI on the permanent chart, including third molars, and the primary chart. */
+export function allChartFdis(): number[] {
+  return (["permanen", "sulung"] as const).flatMap((dentition) => {
+    const rows = chartRows(dentition);
+    return [...rows.upper.flat(), ...rows.lower.flat()];
+  });
+}
+
 export function toothOnChart(fdi: number, dentition: Dentition): boolean {
   const rows = chartRows(dentition);
   return [...rows.upper, ...rows.lower].some((row) => row.includes(fdi));

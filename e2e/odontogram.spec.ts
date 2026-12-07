@@ -77,6 +77,15 @@ test("odontogram keeps the wisdom switch and serializes rapid ticks", async ({ p
   expect(row && row.x).toBeGreaterThanOrEqual(0);
   expect(row && row.x + row.width).toBeLessThanOrEqual(390);
   await page.locator(".tooth-grid").screenshot({ path: "/opt/cursor/artifacts/odontogram-gigi-tetap-390.png" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const widePermanent = await page.getByRole("button", { name: "16", exact: true }).boundingBox();
+  expect(widePermanent && widePermanent.width).toBeLessThan(80);
+  await page.getByRole("button", { name: "Gigi susu" }).click();
+  const primaryTile = await page.getByRole("button", { name: "55", exact: true }).boundingBox();
+  expect(primaryTile && primaryTile.width).toBeLessThan(80);
+  expect(primaryTile && primaryTile.height).toBeLessThan(140);
+  await page.getByRole("button", { name: "Gigi tetap" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
 
   const show = page.getByRole("switch", { name: "Tampilkan gigi bungsu (8)" });
   await expect(show).toBeVisible();

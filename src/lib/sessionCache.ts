@@ -57,6 +57,20 @@ export function readBootstrap(eventId: string): EventBootstrap | null {
   }
 }
 
+export function republishBootstrap(): void {
+  for (const listener of listeners) listener();
+}
+
+export function invalidateBootstrap(eventId: string): void {
+  memory.delete(eventId);
+  try {
+    tabStore()?.removeItem(storageKey(eventId));
+  } catch {
+    // The tab cache can reject a delete. The in-memory copy is already gone.
+  }
+  for (const listener of listeners) listener();
+}
+
 export function writeBootstrap(eventId: string, value: EventBootstrap): void {
   memory.set(eventId, value);
   try {

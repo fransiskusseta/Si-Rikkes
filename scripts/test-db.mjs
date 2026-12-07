@@ -37,6 +37,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261206220000_verification_counts.sql");
   psqlFile("supabase/migrations/20261206230000_list_events_and_print_bundle.sql");
   psqlFile("supabase/migrations/20261206240000_print_bundle_matches_rls.sql");
+  psqlFile("supabase/migrations/20261206250000_print_umum_section_choices.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -225,6 +226,16 @@ await check("verifier bootstrap counts signed posts and lists unsigned finished 
     [ids.event],
   ));
   assert(hidden.rows[0].payload.awaiting_verification.length === 0, "petugas must not get the verifier queue");
+  const adminBoot = await asRole("authenticated", admin, (client) => client.query(
+    "select public.event_bootstrap($1) as payload",
+    [ids.event],
+  ));
+  const adminDash = adminBoot.rows[0].payload.dashboard;
+  const verifierDash = payload.dashboard;
+  assert(verifierDash.verified_all === adminDash.verified_all, `${verifierDash.verified_all} vs ${adminDash.verified_all}`);
+  assert(verifierDash.ready_to_print === adminDash.ready_to_print, "print-ready count differs");
+  const signed = (rows) => rows.map((row) => `${row.code}:${row.disahkan}`).join(",");
+  assert(signed(verifierDash.by_station) === signed(adminDash.by_station), signed(verifierDash.by_station));
 });
 
 await check("event list and print bundle are one call each", async () => {
@@ -1212,6 +1223,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261206220000_verification_counts.sql",
     "supabase/migrations/20261206230000_list_events_and_print_bundle.sql",
     "supabase/migrations/20261206240000_print_bundle_matches_rls.sql",
+    "supabase/migrations/20261206250000_print_umum_section_choices.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

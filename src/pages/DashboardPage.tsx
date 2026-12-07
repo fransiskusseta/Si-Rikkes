@@ -16,13 +16,17 @@ export function DashboardPage() {
   useEffect(() => {
     const apply = () => {
       const boot = readBootstrap(eventId);
-      if (!boot) return;
+      if (!boot) {
+        setDash(null);
+        setMissing([]);
+        setQueue([]);
+        return;
+      }
       setDash(boot.dashboard);
       setMissing(boot.incomplete ?? []);
       setQueue(boot.awaiting_verification ?? []);
       setError(null);
     };
-    apply();
     return subscribeBootstrap(apply);
   }, [eventId]);
 
