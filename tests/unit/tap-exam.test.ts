@@ -34,10 +34,11 @@ describe("tap exam status", () => {
     expect(hearingPayload(state)?.hearing_impression).not.toBe("normal");
   });
 
-  it("counts T3 or T4 on either tonsil as kelainan and lists an ungraded side", () => {
+  it("counts T3 or T4 on either tonsil as kelainan and treats an untouched side as normal", () => {
     expect(deriveTht(ready({ tonsil: { kanan: 1, kiri: 3 } })).outcome).toBe("kelainan");
     expect(deriveTht(ready({ tonsil: { kanan: 4, kiri: 0 } })).outcome).toBe("kelainan");
-    expect(deriveTht(ready({ tonsil: { kanan: 2, kiri: null } })).empty).toContain("Tonsil kiri");
+    expect(deriveTht(ready({ tonsil: { kanan: 2, kiri: null } }))).toEqual({ outcome: "normal", empty: [] });
+    expect(deriveTht(ready({ tonsil: { kanan: null, kiri: null } }))).toEqual({ outcome: "normal", empty: [] });
     expect(thtSummary(ready({
       ear: { kanan: "normal", kiri: "abnormal" },
       earFindings: [{ code: "serumen_sumbatan", side: "kiri" }],

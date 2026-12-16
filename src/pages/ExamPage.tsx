@@ -28,7 +28,7 @@ import {
   tonsilGradeFromCode,
 } from "../lib/clinical/tapExam";
 import { AnjuranLine, GapAlert, RequiredMark } from "../components/RequiredMark";
-import { TonsilGrades } from "../components/TonsilGrade";
+import { OropharynxPicker } from "../components/TonsilGrade";
 import { TympanicPicker } from "../components/TympanicMembrane";
 import { currentAnjuran, loadAnjuranTemplates, useAnjuran } from "../lib/anjuranTemplates";
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
@@ -747,16 +747,12 @@ function EntForm(props: {
         </div>
       )}
       <h4>Tenggorok</h4>
-      <div className="two-col">
-        <div className={tonsil.kanan == null ? "need" : ""}>
-          {tonsil.kanan == null && <span className="wajib">Wajib</span>}
-          <TonsilGrades sideLabel="Tonsil kanan" value={tonsil.kanan} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kanan: grade }))} />
-        </div>
-        <div className={tonsil.kiri == null ? "need" : ""}>
-          {tonsil.kiri == null && <span className="wajib">Wajib</span>}
-          <TonsilGrades sideLabel="Tonsil kiri" value={tonsil.kiri} disabled={props.readOnly} onChange={(grade) => setTonsil((current) => ({ ...current, kiri: grade }))} />
-        </div>
-      </div>
+      <OropharynxPicker
+        kanan={tonsil.kanan}
+        kiri={tonsil.kiri}
+        disabled={props.readOnly}
+        onChange={(side, grade) => setTonsil((current) => ({ ...current, [side]: grade }))}
+      />
       {(tonsilAbnormalSide(tonsil.kanan) || tonsilAbnormalSide(tonsil.kiri)) && (
         <div className="chips">
           <button type="button" aria-pressed={throatFindings.includes("faringitis")} className={throatFindings.includes("faringitis") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("faringitis") ? current.filter((code) => code !== "faringitis") : [...current, "faringitis"])}>Faringitis</button>

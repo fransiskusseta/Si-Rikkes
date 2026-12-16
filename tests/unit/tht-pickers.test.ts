@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { TonsilGrades } from "../../src/components/TonsilGrade";
+import { OropharynxPicker } from "../../src/components/TonsilGrade";
 import { TympanicPicker } from "../../src/components/TympanicMembrane";
 import { MEMBRANE_TILES, TONSIL_GRADES, thtFindings, type ThtState } from "../../src/lib/clinical/tapExam";
 
@@ -30,10 +30,13 @@ describe("THT pickers", () => {
       [3, "tonsil_t3"],
       [4, "tonsil_t4"],
     ]);
-    const html = renderToStaticMarkup(createElement(TonsilGrades, { sideLabel: "Tonsil kanan", value: 1, onChange: () => {} }));
-    expect(html).toContain('aria-label="T1: &lt;25% orofaring"');
-    expect(html).toContain("dalam fossa");
-    expect(html).toContain("&gt;75% orofaring");
+    const html = renderToStaticMarkup(createElement(OropharynxPicker, { kanan: 1, kiri: 3, onChange: () => {} }));
+    expect(html.indexOf("Kanan")).toBeLessThan(html.indexOf("Kiri"));
+    expect(html).toContain('aria-label="Tonsil kanan"');
+    expect(html).toContain('aria-label="Tonsil kiri"');
+    expect(html).toContain("tonsil-hit marked");
+    expect(html).toContain("tonsil-hit abnormal");
+    expect(html).not.toContain("T1: &lt;25% orofaring");
     expect(thtFindings(state({})).filter((row) => row.code.startsWith("tonsil_"))).toEqual([
       { code: "tonsil_t1", side: "kanan" },
       { code: "tonsil_t3", side: "kiri" },

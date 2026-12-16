@@ -85,8 +85,9 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  const drawing = await page.locator(".tonsil-col svg").first().boundingBox();
-  expect(drawing?.width ?? 0).toBeGreaterThanOrEqual(56);
+  const tonsil = await page.getByRole("button", { name: "Tonsil kanan" }).boundingBox();
+  expect(tonsil?.width ?? 0).toBeGreaterThanOrEqual(44);
+  expect(tonsil?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   const hearing = await page.getByRole("button", { name: "Curiga gangguan" }).last().boundingBox();
   const viewport = page.viewportSize();
@@ -95,7 +96,7 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
   await page.locator(".app-header").screenshot({ path: "/opt/cursor/artifacts/tht-360-header.png" });
   await page.locator(".app-nav").screenshot({ path: "/opt/cursor/artifacts/tht-360-nav.png" });
   await page.locator(".membrane-col").first().screenshot({ path: "/opt/cursor/artifacts/tht-360-membrane.png" });
-  await page.locator(".tonsil-col").first().screenshot({ path: "/opt/cursor/artifacts/tht-360-tonsils.png" });
+  await page.locator(".oropharynx").screenshot({ path: "/opt/cursor/artifacts/tht-360-tonsils.png" });
   await page.getByRole("heading", { name: "Hasil kiri" }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: "/opt/cursor/artifacts/tht-360-hearing.png" });
 

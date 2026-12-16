@@ -129,8 +129,69 @@ a.student-hit, button.student-hit {
 a.student-hit strong, button.student-hit strong { display: block; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-width: 0; }
 .two-col > * { min-width: 0; }
-.tonsil-col, .membrane-col { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
-.tonsil-col legend, .membrane-col legend { font-weight: 700; padding: 0; overflow-wrap: anywhere; }
+.membrane-col { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
+.membrane-col legend { font-weight: 700; padding: 0; overflow-wrap: anywhere; }
+.oropharynx { min-width: 0; }
+.mouth {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 180px;
+  background: #f6e4dc;
+  border: 2px solid #6b433c;
+  border-radius: 90px 90px 42px 42px;
+  overflow: hidden;
+}
+.uvula {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  width: 12px;
+  height: 48px;
+  transform: translateX(-50%);
+  background: #c46b78;
+  border-radius: 8px;
+  pointer-events: none;
+}
+button.tonsil-hit {
+  min-height: 180px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 12px 8px;
+}
+button.tonsil-hit svg { width: 72px; height: 64px; }
+button.tonsil-hit .side-name { font-size: 1.05rem; font-weight: 700; }
+button.tonsil-hit .side-state { font-size: 0.85rem; font-weight: 700; }
+button.tonsil-hit.open { background: rgba(15, 110, 86, 0.16); box-shadow: inset 0 0 0 4px #0f6e56; }
+button.tonsil-hit.marked { background: rgba(196, 107, 120, 0.16); }
+button.tonsil-hit.abnormal { background: rgba(154, 52, 18, 0.22); box-shadow: inset 0 0 0 4px #9a3412; }
+button.tonsil-hit.open.abnormal { box-shadow: inset 0 0 0 4px #9a3412; }
+.tonsil-panel { margin-top: 8px; min-width: 0; }
+.tonsil-grades { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+button.tonsil-grade {
+  min-height: 48px;
+  min-width: 0;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--page-bg);
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+button.tonsil-grade.on { border-color: #9a3412; box-shadow: inset 0 0 0 2px #9a3412; background: #fdecef; }
+button.tonsil-grade .name { font-weight: 700; }
+button.tonsil-grade .cap { font-size: 0.75rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .picker-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; min-width: 0; }
 .picker-row.membrane { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 button.picker-tile {
@@ -160,6 +221,7 @@ button.picker-tile .tick { position: absolute; top: 2px; right: 3px; font-size: 
 }
 @media (max-width: 400px) {
   .picker-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tonsil-grades { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .picker-row.membrane { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   button.picker-tile .cap { font-size: 0.75rem; }
 }

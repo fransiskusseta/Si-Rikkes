@@ -83,8 +83,6 @@ export function emptyThtSections(state: ThtState): string[] {
   }
   if (state.nose === "unset") empty.push("Hidung");
   if (state.nose === "abnormal" && state.noseFindings.length === 0) empty.push("Temuan hidung");
-  if (state.tonsil.kanan == null) empty.push("Tonsil kanan");
-  if (state.tonsil.kiri == null) empty.push("Tonsil kiri");
   return empty;
 }
 

@@ -100,8 +100,10 @@ test("THT Simpan sends findings and Ada kelainan in one request", async ({ page 
   await hearRight.getByRole("button", { name: "Normal" }).click();
   await hearLeft.getByRole("button", { name: "Normal" }).click();
   await page.getByRole("heading", { name: "Hidung", exact: true }).locator("xpath=following-sibling::div[1]").getByRole("button", { name: "Normal" }).click();
-  await page.getByRole("group", { name: "Tonsil kanan" }).getByRole("button", { name: /T1:/ }).click();
-  await page.getByRole("group", { name: "Tonsil kiri" }).getByRole("button", { name: /T3:/ }).click();
+  await page.getByRole("button", { name: "Tonsil kanan" }).click();
+  await page.getByRole("group", { name: "Ukuran tonsil kanan" }).getByRole("button", { name: /T1:/ }).click();
+  await page.getByRole("button", { name: "Tonsil kiri" }).click();
+  await page.getByRole("group", { name: "Ukuran tonsil kiri" }).getByRole("button", { name: /T3:/ }).click();
   await page.getByRole("button", { name: "Simpan" }).click();
 
   await expect.poll(() => captured.body?.p_outcome).toBe("kelainan");
