@@ -6,9 +6,12 @@ import { supabase } from "../lib/supabase";
 
 interface Member { id: string; role: string; status: string; user_id: string; event_stations: { code: string } | { code: string }[] | null }
 
+const ROLES = ["admin", "registrasi", "petugas", "verifikator", "koordinator", "petugas_cetak"];
+
 export function StaffPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
   const [rows, setRows] = useState<Member[]>([]);
+  const [email, setEmail] = useState("");
   const [userId, setUserId] = useState("");
   const [fullName, setFullName] = useState("");
   const [role, setRole] = useState("petugas");
@@ -26,7 +29,7 @@ export function StaffPage() {
   return (
     <div className="card">
       <h2>Petugas</h2>
-      <p className="muted">Buat akun di Supabase Auth lebih dulu, lalu tempel UUID-nya. Satu kegiatan boleh punya lebih dari satu admin. Petugas tidak dapat menaikkan perannya sendiri.</p>
+      <p className="muted">Tambahkan orang yang sudah punya akun, dengan email. Satu orang punya satu peran pada kegiatan ini. Satu kegiatan boleh punya lebih dari satu admin.</p>
       <ul>
         {rows.map((row) => {
           const stationCode = Array.isArray(row.event_stations) ? row.event_stations[0]?.code : row.event_stations?.code;
@@ -46,21 +49,24 @@ export function StaffPage() {
       </ul>
       <form onSubmit={async (event) => {
         event.preventDefault();
-        const { error } = await supabase!.rpc("add_membership", {
+        const { error } = await supabase!.rpc("add_event_member_by_email", {
           p_event_id: eventId,
-          p_user_id: userId.trim(),
+          p_email: email.trim(),
           p_role: role,
           p_station_code: role === "petugas" ? station : null,
-          p_full_name: fullName,
+          p_full_name: fullName.trim() || null,
         });
         setMessage(error ? errorText(error) : "Petugas tersimpan.");
-        if (!error) await load();
+        if (!error) {
+          setEmail("");
+          await load();
+        }
       }}>
-        <label>Nama<input value={fullName} onChange={(event) => setFullName(event.target.value)} required /></label>
-        <label>UUID pengguna<input value={userId} onChange={(event) => setUserId(event.target.value)} required /></label>
+        <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <label>Nama (opsional)<input value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
         <label>Peran
           <select value={role} onChange={(event) => setRole(event.target.value)}>
-            {["admin", "registrasi", "petugas", "verifikator", "koordinator", "petugas_cetak"].map((item) => <option key={item}>{item}</option>)}
+            {ROLES.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
         {role === "petugas" && (
@@ -72,7 +78,25 @@ export function StaffPage() {
         )}
         <button type="submit">Tambah</button>
       </form>
-      {message && <p>{message}</p>}
+      <details>
+        <summary>Lanjutan: tambah dengan UUID</summary>
+        <form onSubmit={async (event) => {
+          event.preventDefault();
+          const { error } = await supabase!.rpc("add_membership", {
+            p_event_id: eventId,
+            p_user_id: userId.trim(),
+            p_role: role,
+            p_station_code: role === "petugas" ? station : null,
+            p_full_name: fullName.trim() || "Petugas",
+          });
+          setMessage(error ? errorText(error) : "Petugas tersimpan.");
+          if (!error) await load();
+        }}>
+          <label>UUID pengguna<input value={userId} onChange={(event) => setUserId(event.target.value)} required /></label>
+          <button type="submit">Tambah dengan UUID</button>
+        </form>
+      </details>
+      {message && <p role="status">{message}</p>}
     </div>
   );
 }

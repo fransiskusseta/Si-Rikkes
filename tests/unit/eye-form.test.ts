@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eyeAutoFindings, eyeConclusion, eyeFindingLabel, eyeSummary, initialStrabismus, visusReduced } from "../../src/lib/clinical/eye";
+import { correctionLabel, eyeAutoFindings, eyeConclusion, eyeFindingLabel, eyeSummary, initialStrabismus, visusReduced } from "../../src/lib/clinical/eye";
 import { isValidVisus } from "../../src/lib/clinical/validation";
 
 describe("mata visus", () => {
@@ -49,6 +49,15 @@ describe("mata visus", () => {
       { code: "dugaan_refraksi", side: "bilateral" },
     ])).toBe("Penurunan visus kanan; Dugaan kelainan refraksi, kedua mata");
     expect(eyeSummary([{ code: "dugaan_refraksi", side: "bilateral" }])).not.toContain("dugaan_refraksi");
+  });
+
+  it("labels koreksi chips and keeps the old dengan_koreksi value readable", () => {
+    expect(correctionLabel("tanpa_koreksi")).toBe("Tanpa koreksi");
+    expect(correctionLabel("kacamata")).toBe("Kacamata");
+    expect(correctionLabel("lensa_kontak")).toBe("Lensa kontak");
+    expect(correctionLabel("kacamata_tidak_dibawa")).toBe("Punya kacamata, tidak dibawa");
+    expect(correctionLabel("dengan_koreksi")).toBe("Dengan koreksi");
+    expect(correctionLabel("dengan_koreksi")).not.toBe("dengan_koreksi");
   });
 
   it("accepts the stored low-vision tokens", () => {

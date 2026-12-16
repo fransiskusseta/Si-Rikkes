@@ -44,6 +44,9 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261207210000_visus_4_60.sql");
   psqlFile("supabase/migrations/20261207230000_anjuran_templates.sql");
   psqlFile("supabase/migrations/20261207240000_anjuran_template_grants.sql");
+  psqlFile("supabase/migrations/20261216100000_revoke_default_privileges.sql");
+  psqlFile("supabase/migrations/20261216110000_eye_correction_values.sql");
+  psqlFile("supabase/migrations/20261216120000_add_member_by_email.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -1313,6 +1316,95 @@ await check("anjuran grants, no-op updates, and unverified print text are closed
   assert(adminHidden.length > 0, "admin should still see unverified anjuran text");
 });
 
+await check("new public tables are not granted to anon or authenticated", async () => {
+  const probe = await withClient(async (client) => {
+    await client.query("create table public._grant_probe (id integer)");
+    const created = await client.query(
+      `select grantee, privilege_type
+       from information_schema.role_table_grants
+       where table_schema = 'public' and table_name = '_grant_probe'
+         and grantee in ('anon', 'authenticated')`,
+    );
+    await client.query("drop table public._grant_probe");
+    const anjuran = await client.query(
+      `select grantee, privilege_type
+       from information_schema.role_table_grants
+       where table_schema = 'public' and table_name = 'anjuran_templates'
+         and grantee in ('anon', 'authenticated')`,
+    );
+    const anonExec = await client.query(
+      "select has_function_privilege('anon', 'public.add_event_member_by_email(uuid,text,text,text,text)', 'execute') as anon_exec, has_function_privilege('authenticated', 'public.add_event_member_by_email(uuid,text,text,text,text)', 'execute') as auth_exec",
+    );
+    return { created: created.rows, anjuran: anjuran.rows, fn: anonExec.rows[0] };
+  });
+  assert(probe.created.length === 0, JSON.stringify(probe.created));
+  assert(probe.anjuran.every((row) => row.grantee !== "anon"), JSON.stringify(probe.anjuran));
+  assert(!probe.anjuran.some((row) => row.privilege_type === "MAINTAIN" || row.privilege_type === "TRUNCATE"), JSON.stringify(probe.anjuran));
+  assert(probe.anjuran.some((row) => row.grantee === "authenticated" && row.privilege_type === "SELECT"), JSON.stringify(probe.anjuran));
+  assert(probe.anjuran.filter((row) => row.grantee === "authenticated").every((row) => row.privilege_type === "SELECT"), JSON.stringify(probe.anjuran));
+  assert(probe.fn.anon_exec === false && probe.fn.auth_exec === true, JSON.stringify(probe.fn));
+});
+
+await check("an event admin adds a member by email and others learn nothing about the address", async () => {
+  const added = await asRole("authenticated", admin, async (client) => {
+    const id = await client.query(
+      "select public.add_event_member_by_email($1, 'Tanpa-Akses@si-rikkes.invalid', 'verifikator') as id",
+      [ids.event],
+    );
+    const row = await client.query("select role, status, user_id from public.event_memberships where id = $1", [id.rows[0].id]);
+    return row.rows[0];
+  });
+  assert(added.role === "verifikator" && added.status === "active" && added.user_id === outsider, JSON.stringify(added));
+  await expectError(
+    () => asRole("authenticated", admin, async (client) => {
+      await client.query("select public.add_event_member_by_email($1, 'tanpa-akses@si-rikkes.invalid', 'verifikator')", [ids.event]);
+      await client.query("select public.add_event_member_by_email($1, 'tanpa-akses@si-rikkes.invalid', 'koordinator')", [ids.event]);
+    }),
+    "23505",
+    "sudah menjadi anggota",
+  );
+  await expectError(
+    () => asRole("authenticated", admin, (client) => client.query(
+      "select public.add_event_member_by_email($1, 'tidak-ada@example.com', 'verifikator')",
+      [ids.event],
+    )),
+    "P0001",
+    "akun tidak ditemukan",
+  );
+  for (const email of ["tanpa-akses@si-rikkes.invalid", "tidak-ada@example.com"]) {
+    await expectError(
+      () => asRole("authenticated", gigi, (client) => client.query(
+        "select public.add_event_member_by_email($1, $2, 'verifikator')",
+        [ids.event, email],
+      )),
+      "42501",
+    );
+  }
+});
+
+await check("koreksi accepts the new chips and leaves stored rows unchanged", async () => {
+  const result = await withClient(async (client) => {
+    await client.query("begin");
+    const before = await client.query("select correction, count(*)::int as n from public.eye_results group by correction order by correction");
+    const sample = await client.query("select examination_id, correction from public.eye_results limit 1");
+    await client.query("update public.eye_results set correction = 'lensa_kontak' where examination_id = $1", [sample.rows[0].examination_id]);
+    await client.query("update public.eye_results set correction = $2 where examination_id = $1", [sample.rows[0].examination_id, sample.rows[0].correction]);
+    let rejected = false;
+    await client.query("savepoint bad_correction");
+    try {
+      await client.query("update public.eye_results set correction = 'kacamata_salah' where examination_id = $1", [sample.rows[0].examination_id]);
+    } catch (error) {
+      rejected = error.code === "23514";
+      await client.query("rollback to savepoint bad_correction");
+    }
+    const after = await client.query("select correction, count(*)::int as n from public.eye_results group by correction order by correction");
+    await client.query("rollback");
+    return { before: before.rows, after: after.rows, rejected };
+  });
+  assert(result.rejected, "an unknown koreksi value was stored");
+  assert(JSON.stringify(result.before) === JSON.stringify(result.after), JSON.stringify(result));
+});
+
 await check("event bootstrap is one payload and open_station_exam returns the station", async () => {
   const boot = await asRole("authenticated", umum, (client) => client.query(
     "select public.event_bootstrap($1) as payload",
@@ -1530,6 +1622,9 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261207210000_visus_4_60.sql",
     "supabase/migrations/20261207230000_anjuran_templates.sql",
     "supabase/migrations/20261207240000_anjuran_template_grants.sql",
+    "supabase/migrations/20261216100000_revoke_default_privileges.sql",
+    "supabase/migrations/20261216110000_eye_correction_values.sql",
+    "supabase/migrations/20261216120000_add_member_by_email.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

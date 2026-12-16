@@ -34,7 +34,7 @@ import { currentAnjuran, loadAnjuranTemplates, useAnjuran } from "../lib/anjuran
 import { anjuranLabel, examStatusLabel, FINDING_LABEL } from "../lib/report/labels";
 import { verifyAction } from "../lib/verify";
 import { cachedEvent, invalidateBootstrap, studentById } from "../lib/sessionCache";
-import { EYE_METHODS, eyeAutoFindings, eyeConclusion, initialStrabismus, isLowVisus, VISUS_LOW, VISUS_MAIN, visusLabel, type StrabismusChoice } from "../lib/clinical/eye";
+import { CORRECTION_OPTIONS, EYE_METHODS, correctionLabel, eyeAutoFindings, eyeConclusion, initialStrabismus, isLowVisus, VISUS_LOW, VISUS_MAIN, visusLabel, type StrabismusChoice } from "../lib/clinical/eye";
 import { isValidVisus, validateAnthropometry } from "../lib/clinical/validation";
 
 type ExamBundle = ExamPayload;
@@ -827,7 +827,7 @@ function EyeForm(props: {
   const [od, setOd] = useState(props.exam.eye?.visus_od ?? "");
   const [os, setOs] = useState(props.exam.eye?.visus_os ?? "");
   const [method, setMethod] = useState(props.exam.eye?.method ?? "Snellen");
-  const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "tanpa_koreksi");
+  const [correction, setCorrection] = useState(props.exam.eye?.correction ?? "");
   const [strabismus, setStrabismus] = useState<StrabismusChoice>(initialStrabismus(props.exam.status, props.exam.eyeFindings));
   const [mataGaps, setMataGaps] = useState<string[]>([]);
   const odOk = od === "" || isValidVisus(od);
@@ -844,6 +844,7 @@ function EyeForm(props: {
         sections: [
           { name: "Visus kanan", choice: od.trim() && odOk ? "normal" : "unset" },
           { name: "Visus kiri", choice: os.trim() && osOk ? "normal" : "unset" },
+          { name: "Koreksi", choice: correction ? "normal" : "unset" },
           { name: "Strabismus", choice: strabismus === "unset" ? "unset" : "normal" },
         ],
         abnormal: findings.length > 0,
@@ -899,12 +900,17 @@ function EyeForm(props: {
           )}
         </div>
       </fieldset>
-      <label>Koreksi
-        <select value={correction} disabled={props.readOnly} onChange={(event) => setCorrection(event.target.value)}>
-          <option value="tanpa_koreksi">Tanpa koreksi</option>
-          <option value="dengan_koreksi">Dengan koreksi</option>
-        </select>
-      </label>
+      <fieldset className={correction ? "membrane-col" : "membrane-col need"}>
+        <legend>Koreksi {!correction && <span className="wajib">Wajib</span>}</legend>
+        <div className="chips">
+          {CORRECTION_OPTIONS.map((item) => (
+            <button type="button" key={item.value} className={correction === item.value ? "on" : ""} disabled={props.readOnly} aria-pressed={correction === item.value} onClick={() => setCorrection(item.value)}>{item.label}</button>
+          ))}
+          {correction === "dengan_koreksi" && (
+            <button type="button" className="on" disabled={props.readOnly} aria-pressed>Dengan koreksi</button>
+          )}
+        </div>
+      </fieldset>
       <fieldset className={strabismus === "unset" ? "membrane-col need" : "membrane-col"}>
         <legend>Strabismus {strabismus === "unset" && <span className="wajib">Wajib</span>}</legend>
         <div className="tap-pair">
@@ -913,6 +919,7 @@ function EyeForm(props: {
         </div>
       </fieldset>
       <h4>Kesimpulan</h4>
+      {correction && <p>Koreksi: {correctionLabel(correction)}</p>}
       {conclusion && <p>{conclusion}</p>}
       <AnjuranLine text={mataAnjuran} />
       <GapAlert gaps={mataGaps} />

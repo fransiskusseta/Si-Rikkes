@@ -15,6 +15,20 @@ export const VISUS_LOW: { value: string; label: string }[] = [
 
 export const EYE_METHODS = ["Snellen", "Tumbling E", "Kartu gambar"] as const;
 
+export const CORRECTION_OPTIONS: { value: string; label: string }[] = [
+  { value: "tanpa_koreksi", label: "Tanpa koreksi" },
+  { value: "kacamata", label: "Kacamata" },
+  { value: "lensa_kontak", label: "Lensa kontak" },
+  { value: "kacamata_tidak_dibawa", label: "Punya kacamata, tidak dibawa" },
+];
+
+/** Older rows stored dengan_koreksi. Keep that label; do not rewrite the row. */
+export function correctionLabel(value: string | null | undefined): string {
+  if (!value) return "";
+  if (value === "dengan_koreksi") return "Dengan koreksi";
+  return CORRECTION_OPTIONS.find((item) => item.value === value)?.label ?? value;
+}
+
 const LOW_VALUES = new Set(VISUS_LOW.map((item) => item.value));
 
 export function isLowVisus(value: string): boolean {

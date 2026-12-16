@@ -119,6 +119,9 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
       await expect(page.getByText("Wajib").first()).toBeVisible();
       await expect(page.getByRole("button", { name: "3/60", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(page.getByText("Konsultasi ke poli mata RSAL dr. Midiyato Suratani")).toBeVisible();
+      await expect(page.getByText("Koreksi: Tanpa koreksi")).toBeVisible();
+      await expect(page.getByText("tanpa_koreksi")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Tanpa koreksi" })).toHaveAttribute("aria-pressed", "true");
       const strabismus = page.getByRole("group", { name: "Strabismus" });
       await strabismus.screenshot({ path: "/opt/cursor/artifacts/mata-360-strabismus.png" });
       for (const button of [
@@ -127,6 +130,10 @@ test("phone width does not scroll sideways on THT, gigi, mata, or umum", async (
         page.getByRole("button", { name: "Hitung jari" }).first(),
         page.getByRole("button", { name: "1/300 (goyangan tangan)" }).first(),
         page.getByRole("button", { name: "Snellen" }),
+        page.getByRole("button", { name: "Tanpa koreksi" }),
+        page.getByRole("button", { name: "Kacamata", exact: true }),
+        page.getByRole("button", { name: "Lensa kontak" }),
+        page.getByRole("button", { name: "Punya kacamata, tidak dibawa" }),
         strabismus.getByRole("button", { name: "Tidak ada" }),
         strabismus.getByRole("button", { name: "Ada", exact: true }),
       ]) {

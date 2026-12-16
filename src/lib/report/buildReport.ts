@@ -1,6 +1,7 @@
 import { sextantLabel, siteLabel, toothLayLabel } from "../clinical/fdi";
 import type { StationCode } from "../clinical/merge";
 import { formatBmi, formatZ, STATUS_GIZI_HEADING } from "../clinical/bmiForAge";
+import { correctionLabel } from "../clinical/eye";
 import { formatHearingSide, formatTonsilReport } from "../clinical/tapExam";
 import { countsAsNormal } from "../clinical/validation";
 import {
@@ -273,7 +274,7 @@ function sectionLines(exam: ReportExam): string[] {
     lines.push(`Visus OD (kanan): ${eye.visusOd ?? "tidak dicatat"}`);
     lines.push(`Visus OS (kiri): ${eye.visusOs ?? "tidak dicatat"}`);
     if (eye.method) lines.push(`Metode: ${eye.method}${eye.distanceM ? `, jarak ${eye.distanceM} m` : ""}`);
-    if (eye.correction) lines.push(`Koreksi: ${eye.correction === "dengan_koreksi" ? "dengan koreksi" : "tanpa koreksi"}`);
+    if (eye.correction) lines.push(`Koreksi: ${correctionLabel(eye.correction)}`);
     if (!eye.refractionPerformed) lines.push("Pemeriksaan refraksi: tidak dilakukan.");
     else lines.push(`Refraksi OD ${eye.refractionOd ?? "-"}, OS ${eye.refractionOs ?? "-"}.`);
     for (const finding of eye.findings) {
