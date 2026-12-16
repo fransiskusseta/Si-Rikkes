@@ -62,49 +62,35 @@ describe("report wording", () => {
     expect(partial.find((section) => section.code === "gigi")?.lines.join(" ")).not.toContain("jumlah=");
   });
 
-  it("does not treat free-text umum notes as a finding unless Normal or Ada kelainan was chosen", () => {
+  it("prints only weight, height, and BMI for umum", () => {
     const notes = buildSections([{
       code: "umum",
       required: true,
       status: "selesai",
-      outcome: "kelainan",
-      normalExplicit: false,
+      outcome: "normal",
+      normalExplicit: true,
       verified: true,
       verifierName: null,
-      recommendation: "kontrol_rutin",
+      recommendation: "tidak_perlu_tindak_lanjut",
       notDoneReason: null,
       general: {
         weightKg: 26,
         heightCm: 123,
-        bmi: null,
+        bmi: 17.2,
+        bmiZ: -0.4,
+        nutritionLabel: "Gizi baik",
         complaint: "Sering mengantuk di kelas",
         physical: "Skrining singkat, tanpa temuan gawat",
-        other: null,
+        other: "Catatan lama",
       },
     }]);
-    expect(notes.find((section) => section.code === "umum")?.stateLabel).toBe("Normal");
-    expect(notes.find((section) => section.code === "umum")?.lines.join(" ")).toContain("Sering mengantuk di kelas");
-    const chosen = buildSections([{
-      code: "umum",
-      required: true,
-      status: "selesai",
-      outcome: "kelainan",
-      normalExplicit: false,
-      verified: true,
-      verifierName: null,
-      recommendation: "kontrol_rutin",
-      notDoneReason: null,
-      general: {
-        weightKg: 26,
-        heightCm: 123,
-        bmi: null,
-        complaint: "Sering mengantuk di kelas",
-        physical: "Tidak ada kelainan",
-        other: null,
-        sectionChoices: { keluhan: "abnormal", fisik: "normal" },
-      },
-    }]);
-    expect(chosen.find((section) => section.code === "umum")?.stateLabel).toBe("Ada temuan");
+    const umum = notes.find((section) => section.code === "umum");
+    const text = umum?.lines.join("\n") ?? "";
+    expect(umum?.stateLabel).toBe("Normal");
+    expect(text).toContain("Berat badan: 26 kg");
+    expect(text).toContain("Tinggi badan: 123 cm");
+    expect(text).toContain("BMI:");
+    expect(text).not.toMatch(/Keluhan|Pemeriksaan fisik|z IMT|Status gizi|Sering mengantuk|Catatan lama/);
   });
 
   it("sorts one identity per sheet and separates students", () => {

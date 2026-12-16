@@ -8,9 +8,8 @@ import { queueChecklistToggle, queueFindingDelete, type DentalOp, type FindingDr
 import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import { gigiSaveOutcome } from "../lib/clinical/odontogram";
-import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
+import { formatBmi } from "../lib/clinical/bmiForAge";
 import { allChartFdis } from "../lib/clinical/fdi";
-import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
 import {
   deriveSimple,
   deriveTht,
@@ -407,7 +406,7 @@ export function ExamPage() {
         <p>Pos {station}. Status: <strong>{examStatusLabel(exam.status, exam.outcome)}</strong>. {exam.verified_at ? "Sudah disahkan." : "Belum disahkan."} Versi {exam.version}.</p>
         <SaveNotice state={save} detail={detail} />
       </div>
-      {station === "umum" && <GeneralForm key={`${exam.id}-${exam.version}`} exam={exam} readOnly={readOnly} warnings={measure.warnings} sex={student?.sex ?? null} birthDate={student?.birthDate ?? null} eventDate={student?.eventDate ?? null} onSave={(steps) => void persistChain(steps)} />}
+      {station === "umum" && <GeneralForm key={`${exam.id}-${exam.version}`} exam={exam} readOnly={readOnly} warnings={measure.warnings} onSave={(steps) => void persistChain(steps)} />}
       {station === "gigi" && (
         <Odontogram
           teeth={exam.teeth}
@@ -471,41 +470,14 @@ function GeneralForm(props: {
   exam: ExamBundle;
   readOnly: boolean;
   warnings: string[];
-  sex: string | null;
-  birthDate: string | null;
-  eventDate: string | null;
   onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
   const [weight, setWeight] = useState(props.exam.general?.weight_kg?.toString() ?? "");
   const [height, setHeight] = useState(props.exam.general?.height_cm?.toString() ?? "");
-  const savedSections = props.exam.general?.section_choices ?? {};
-  const [complaint, setComplaint] = useState(props.exam.general?.complaint ?? "");
-  const [keluhanChoice, setKeluhanChoice] = useState<Choice>(restoredSection(savedSections.keluhan, textChoice(props.exam.general?.complaint, "Tidak ada keluhan")));
-  const [physical, setPhysical] = useState(props.exam.general?.physical_findings ?? "");
-  const [fisikChoice, setFisikChoice] = useState<Choice>(restoredSection(savedSections.fisik, textChoice(props.exam.general?.physical_findings, "Tidak ada kelainan")));
   const [umumGaps, setUmumGaps] = useState<string[]>([]);
-  const [other, setOther] = useState(props.exam.general?.other_findings ?? "");
   const check = validateAnthropometry(weight === "" ? null : Number(weight), height === "" ? null : Number(height));
-  const umumOutcome = keluhanChoice === "unset" || fisikChoice === "unset" ? null : keluhanChoice === "abnormal" || fisikChoice === "abnormal" ? "kelainan" as const : "normal" as const;
+  const umumOutcome = weight.trim() && height.trim() && check.ok ? "normal" as const : null;
   const umumAnjuran = useAnjuran("umum", umumOutcome);
-  const saved = props.exam.general;
-  const view = anthropometryView({
-    weightText: weight,
-    heightText: height,
-    sex: props.sex,
-    birthDate: props.birthDate,
-    eventDate: props.eventDate,
-    saved: saved
-      ? {
-          weightKg: saved.weight_kg,
-          heightCm: saved.height_cm,
-          bmi: saved.bmi,
-          bmiZ: saved.bmi_z,
-          label: saved.nutrition_label,
-          reason: saved.nutrition_reason,
-        }
-      : null,
-  });
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
@@ -513,8 +485,6 @@ function GeneralForm(props: {
         sections: [
           { name: "Berat", choice: weight.trim() && check.ok ? "normal" : "unset" },
           { name: "Tinggi", choice: height.trim() && check.ok ? "normal" : "unset" },
-          { name: "Keluhan", choice: keluhanChoice === "abnormal" && !complaint.trim() ? "unset" : keluhanChoice },
-          { name: "Pemeriksaan fisik", choice: fisikChoice === "abnormal" && !physical.trim() ? "unset" : fisikChoice },
         ],
         abnormal: false,
       });
@@ -528,17 +498,17 @@ function GeneralForm(props: {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
-          p_outcome: derived.outcome,
-          p_recommendation: umumAnjuran || currentAnjuran("umum", derived.outcome as "normal" | "kelainan"),
-          p_normal_explicit: derived.outcome === "normal",
+          p_outcome: "normal",
+          p_recommendation: umumAnjuran || currentAnjuran("umum", "normal"),
+          p_normal_explicit: true,
           p_payload: {
             station: "umum",
-            weight: weight === "" ? null : Number(weight),
-            height: height === "" ? null : Number(height),
-            complaint,
-            physical,
-            other,
-            sections: { keluhan: keluhanChoice, fisik: fisikChoice },
+            weight: Number(weight),
+            height: Number(height),
+            complaint: "-",
+            physical: null,
+            other: null,
+            sections: {},
           },
         }),
       ]);
@@ -550,26 +520,9 @@ function GeneralForm(props: {
       <RequiredMark label="Tinggi (cm)" answered={height.trim() !== ""}>
         <input inputMode="decimal" aria-label="Tinggi (cm)" value={height} disabled={props.readOnly} onChange={(event) => setHeight(event.target.value)} />
       </RequiredMark>
-      <label>IMT/BMI (kg/m²)<input readOnly aria-label="IMT" value={view.bmiText} /></label>
-      <label>z IMT/U<input readOnly aria-label="z IMT/U" value={view.zText} /></label>
-      <p><strong>{STATUS_GIZI_HEADING}</strong><br />{view.statusText}</p>
+      <label>IMT/BMI (kg/m²)<input readOnly aria-label="IMT" value={formatBmi(check.bmi)} /></label>
       {check.errors.map((item) => <p key={item} className="danger">{item}</p>)}
       {props.warnings.map((item) => <p key={item} className="warn">{item}</p>)}
-      <RequiredMark label="Keluhan" answered={keluhanChoice !== "unset" && (keluhanChoice !== "abnormal" || complaint.trim() !== "")}>
-      <div className="tap-pair">
-        <button type="button" aria-pressed={keluhanChoice === "normal"} className={keluhanChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("normal"); setComplaint((current) => current.trim() ? current : "Tidak ada keluhan"); }}>Normal</button>
-        <button type="button" aria-pressed={keluhanChoice === "abnormal"} className={keluhanChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setKeluhanChoice("abnormal"); setComplaint((current) => current === "Tidak ada keluhan" ? "" : current); }}>Ada kelainan</button>
-      </div>
-      </RequiredMark>
-      {(keluhanChoice === "abnormal" || (complaint.trim() !== "" && complaint.trim() !== "Tidak ada keluhan")) && <label>Keluhan<textarea value={complaint} disabled={props.readOnly} onChange={(event) => setComplaint(event.target.value)} /></label>}
-      <RequiredMark label="Pemeriksaan fisik" answered={fisikChoice !== "unset" && (fisikChoice !== "abnormal" || physical.trim() !== "")}>
-      <div className="tap-pair">
-        <button type="button" aria-pressed={fisikChoice === "normal"} className={fisikChoice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("normal"); setPhysical((current) => current.trim() ? current : "Tidak ada kelainan"); }}>Normal</button>
-        <button type="button" aria-pressed={fisikChoice === "abnormal"} className={fisikChoice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => { setFisikChoice("abnormal"); setPhysical((current) => current === "Tidak ada kelainan" ? "" : current); }}>Ada kelainan</button>
-      </div>
-      </RequiredMark>
-      {(fisikChoice === "abnormal" || (physical.trim() !== "" && physical.trim() !== "Tidak ada kelainan")) && <label>Pemeriksaan fisik<textarea value={physical} disabled={props.readOnly} onChange={(event) => setPhysical(event.target.value)} /></label>}
-      <label>Catatan<textarea value={other} disabled={props.readOnly} onChange={(event) => setOther(event.target.value)} /></label>
       <AnjuranLine text={umumAnjuran} />
       <GapAlert gaps={umumGaps} />
       <button type="submit" disabled={props.readOnly || !check.ok}>Simpan</button>

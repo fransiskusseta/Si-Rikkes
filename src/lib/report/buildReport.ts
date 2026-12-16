@@ -1,6 +1,6 @@
 import { sextantLabel, siteLabel, toothLayLabel } from "../clinical/fdi";
 import type { StationCode } from "../clinical/merge";
-import { formatBmi, formatZ, STATUS_GIZI_HEADING } from "../clinical/bmiForAge";
+import { formatBmi } from "../clinical/bmiForAge";
 import { correctionLabel } from "../clinical/eye";
 import { formatHearingSide, formatTonsilReport } from "../clinical/tapExam";
 import { countsAsNormal } from "../clinical/validation";
@@ -148,12 +148,6 @@ function stateLabel(exam: ReportExam): string {
   if (exam.status === "dalam_proses") return "Pemeriksaan belum selesai";
   if (exam.status === "tidak_dilakukan") return "Tidak dilakukan";
   if (!exam.verified) return "Menunggu pengesahan";
-  if (exam.code === "umum" && exam.verified && (exam.status === "selesai")) {
-    const sections = exam.general?.sectionChoices;
-    const explicitFinding = sections?.keluhan === "abnormal" || sections?.fisik === "abnormal";
-    if (explicitFinding) return "Ada temuan";
-    if (sections?.keluhan === "normal" || sections?.fisik === "normal" || exam.outcome === "kelainan" || countsAsNormal(exam)) return "Normal";
-  }
   if (countsAsNormal(exam)) {
     if (exam.code === "tht" && exam.ent && exam.ent.hearingImpression !== "normal") {
       return "Bagian yang diperiksa: normal";
@@ -204,16 +198,6 @@ function sectionLines(exam: ReportExam): string[] {
     if (g.weightKg != null) lines.push(`Berat badan: ${g.weightKg} kg`);
     if (g.heightCm != null) lines.push(`Tinggi badan: ${g.heightCm} cm`);
     lines.push(`BMI: ${formatBmi(g.bmi)} kg/m²`);
-    if (g.nutritionLabel && g.nutritionLabel !== "Status gizi tidak dapat ditentukan") {
-      lines.push(`${STATUS_GIZI_HEADING}: ${g.nutritionLabel}`);
-      lines.push(`z IMT/U: ${formatZ(g.bmiZ)}`);
-    } else {
-      const reason = g.nutritionReason ? ` ${g.nutritionReason}` : "";
-      lines.push(`${STATUS_GIZI_HEADING}: Status gizi tidak dapat ditentukan.${reason}`);
-    }
-    if (g.complaint) lines.push(`Keluhan: ${g.complaint}`);
-    if (g.physical) lines.push(`Pemeriksaan fisik: ${g.physical}`);
-    if (g.other) lines.push(`Temuan lain: ${g.other}`);
   }
   if (exam.code === "gigi" && exam.dental) {
     const missing = exam.dental.teeth.filter((tooth) => tooth.presence !== "ada");

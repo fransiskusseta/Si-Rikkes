@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
-import { STATUS_GIZI_HEADING } from "../../src/lib/clinical/bmiForAge";
 import { buildReports } from "../../src/lib/report/buildReport";
 import { renderReportsHtml } from "../../src/lib/report/renderReportHtml";
 import { EVENT1, buildStudents, toReportStudent } from "../../src/lib/synthetic/cohort";
@@ -78,8 +77,7 @@ describe("bulk A4 print", () => {
     expect(many).toContain("Tonsil kanan: T2 (25–50% orofaring)");
     expect(many).toContain("Tonsil kiri: T4 (>75% orofaring)");
     expect(many).toContain("BMI:");
-    expect(many).toContain(STATUS_GIZI_HEADING);
-    expect(many).toMatch(/Gizi (buruk|kurang|baik|lebih)|Obesitas/);
+    expect(many).not.toMatch(/Status gizi|z IMT\/U|Keluhan:|Pemeriksaan fisik/);
     expect(text).not.toMatch(/kosong berarti normal/i);
     expect(text).not.toMatch(/dinyatakan eksplisit/i);
     expect(text).not.toMatch(/Klasifikasi status gizi/i);
