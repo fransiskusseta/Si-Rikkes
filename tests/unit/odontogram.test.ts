@@ -91,7 +91,6 @@ describe("tooth tiles", () => {
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
-      onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
     }));
@@ -99,6 +98,7 @@ describe("tooth tiles", () => {
     expect(archTileRows("permanen", true)[0].rows[0][0]).toBe(18);
     expect(archTileRows("sulung")[0].rows).toEqual([[55, 54, 53, 52, 51], [61, 62, 63, 64, 65]]);
     expect(html).not.toContain("Selesai periksa gigi");
+    expect(html).not.toContain("Kebersihan mulut");
     expect(html).toContain("Rahang atas");
     expect(html).toContain("Rahang bawah");
     expect(html).toContain(">17<");
@@ -156,7 +156,6 @@ describe("tooth tiles", () => {
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
-      onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
     }));
@@ -216,6 +215,7 @@ describe("odontogram findings", () => {
   it("completes a dental exam without a sextant and ignores stored sextant rows", () => {
     const sextant = { code: "kalkulus" as const, location: "sextant" as const, hygiene: null };
     expect(affectsDentalOutcome(sextant)).toBe(false);
+    expect(affectsDentalOutcome({ code: "kebersihan_mulut", location: "menyeluruh", hygiene: "buruk" })).toBe(false);
     expect(affectsDentalOutcome({ code: "karies", location: "gigi", hygiene: null })).toBe(true);
     const result = computeDentalIndex({
       examStatus: "selesai",
@@ -245,7 +245,6 @@ describe("odontogram findings", () => {
       onAdd: () => {},
       onDelete: () => {},
       onPresence: () => {},
-      onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
     }));
@@ -312,8 +311,8 @@ describe("dmft / DMFT", () => {
   it("derives Simpan as normal only when nothing abnormal is recorded", () => {
     expect(gigiSaveOutcome([], [])).toBe("normal");
     expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "baik" }], [])).toBe("normal");
-    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "buruk" }], [])).toBe("kelainan");
-    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "sedang" }], [])).toBe("kelainan");
+    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "buruk" }], [])).toBe("normal");
+    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "sedang" }], [])).toBe("normal");
     expect(gigiSaveOutcome([{ code: "karies", hygiene: null }], [{ presence: "ada" }])).toBe("kelainan");
     expect(gigiSaveOutcome([], [{ presence: "hilang_karies" }])).toBe("kelainan");
     expect(gigiSaveOutcome([], [{ presence: "hilang_fisiologis" }])).toBe("normal");

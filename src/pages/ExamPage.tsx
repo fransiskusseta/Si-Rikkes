@@ -7,7 +7,7 @@ import { errorText, newMutationId, rpc, type RpcResult, type SaveState } from ".
 import { queueChecklistToggle, queueFindingDelete, type DentalOp, type FindingDraft } from "../lib/dentalQueue";
 import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
-import { gigiSaveOutcome, type Hygiene } from "../lib/clinical/odontogram";
+import { gigiSaveOutcome } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
 import { allChartFdis } from "../lib/clinical/fdi";
 import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
@@ -266,14 +266,6 @@ export function ExamPage() {
         p_presence: op.presence,
       });
     }
-    if (op.kind === "hygiene") {
-      return rpc("set_oral_hygiene", {
-        p_examination_id: current.id,
-        p_expected_version: version,
-        p_mutation_id: op.mutationId,
-        p_hygiene: op.hygiene,
-      });
-    }
     if (op.kind === "protocol") {
       return rpc("set_protocol_complete", {
         p_examination_id: current.id,
@@ -440,15 +432,6 @@ export function ExamPage() {
               ? current.teeth.map((tooth) => tooth.fdi === fdi ? { ...tooth, presence } : tooth)
               : [...current.teeth, { fdi, presence }];
             enqueueDental({ kind: "presence", mutationId: newMutationId(), fdi, presence }, { ...current, teeth });
-          }}
-          onHygiene={(hygiene: Hygiene) => {
-            const current = examRef.current;
-            if (!current) return;
-            const findings = [
-              ...current.findings.filter((finding) => finding.code !== "kebersihan_mulut"),
-              { id: `local:${newMutationId()}`, code: "kebersihan_mulut" as const, location: "menyeluruh" as const, hygiene },
-            ];
-            enqueueDental({ kind: "hygiene", mutationId: newMutationId(), hygiene }, { ...current, findings });
           }}
           onProtocol={(complete) => {
             const current = examRef.current;
@@ -937,7 +920,7 @@ function GigiStatus(props: {
 }) {
   const outcome = gigiSaveOutcome(props.exam.findings, props.exam.teeth);
   const gigiAnjuran = useAnjuran("gigi", outcome);
-  const summary = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik").map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
+  const summary = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut").map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();

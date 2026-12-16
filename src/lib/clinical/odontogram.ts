@@ -229,17 +229,17 @@ export function isSextantRecord(finding: { location?: string | null }): boolean 
 }
 
 export function affectsDentalOutcome(finding: { location?: string | null; code: string; hygiene?: string | null }): boolean {
-  if (isSextantRecord(finding)) return false;
-  return finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik";
+  if (isSextantRecord(finding) || finding.code === "kebersihan_mulut") return false;
+  return true;
 }
 
-/** Simpan derives the pos result. Kebersihan baik is still normal. Anything else recorded, including hilang karena karies, is kelainan. */
+/** Simpan derives the pos result. Kebersihan mulut is ignored. A tooth finding or hilang karena karies is kelainan. */
 export function gigiSaveOutcome(
   findings: { code: string; hygiene?: string | null }[],
   teeth: { presence?: string | null }[],
 ): "normal" | "kelainan" {
   if (teeth.some((tooth) => tooth.presence === "hilang_karies")) return "kelainan";
-  if (findings.some((finding) => finding.code !== "kebersihan_mulut" || (finding.hygiene != null && finding.hygiene !== "baik"))) return "kelainan";
+  if (findings.some((finding) => finding.code !== "kebersihan_mulut")) return "kelainan";
   return "normal";
 }
 

@@ -17,7 +17,6 @@ export type DentalOp =
   | { kind: "add"; localId: string; mutationId: string; finding: FindingDraft }
   | { kind: "delete"; localId: string; mutationId: string; serverId: string | null; code: string; fdi: number | null; sextant: string | null; fillingHasCaries: boolean | null }
   | { kind: "presence"; mutationId: string; fdi: number; presence: string }
-  | { kind: "hygiene"; mutationId: string; hygiene: string }
   | { kind: "protocol"; mutationId: string; complete: boolean }
   | { kind: "explicit"; mutationId: string; fdis: number[] };
 

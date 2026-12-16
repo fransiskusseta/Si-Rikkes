@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { archTileRows, crownDirection, rootCount, toothLayLabel, toothOnChart, toothShape, WISDOM_FDIS, wisdomShownInitially, wisdomToggleLabel, type Dentition } from "../lib/clinical/fdi";
-import { formatExamIndex, PRESENCE_LABEL, type DentalFinding, type Hygiene, type Presence } from "../lib/clinical/odontogram";
+import { formatExamIndex, PRESENCE_LABEL, type DentalFinding, type Presence } from "../lib/clinical/odontogram";
 import { FINDING_LABEL } from "../lib/report/labels";
 
 const CHECKLIST: { code: DentalFinding["code"]; label: string; fillingHasCaries?: boolean }[] = [
@@ -47,7 +47,6 @@ export function Odontogram(props: {
   onAdd: (finding: Omit<DentalFinding, "id">) => void;
   onDelete: (id: string) => void;
   onPresence: (fdi: number, presence: Presence) => void;
-  onHygiene: (hygiene: Hygiene) => void;
   onProtocol: (complete: boolean) => void;
   onExplicit: (fdis: number[]) => void;
 }) {
@@ -55,8 +54,8 @@ export function Odontogram(props: {
   const [showEights, setShowEights] = useState(() => wisdomShownInitially(props.findings));
   const [selected, setSelected] = useState<number | null>(null);
   const arches = archTileRows(dentition, showEights);
-  const hygiene = props.findings.find((finding) => finding.code === "kebersihan_mulut")?.hygiene ?? null;
   const index = formatExamIndex(props.teeth, props.findings);
+  const listed = props.findings.filter((finding) => finding.location !== "sextant" && finding.code !== "kebersihan_mulut");
   const selectedCount = selected == null ? 0 : toothFindingCount(props.findings, selected);
 
   function chooseDentition(next: Dentition) {
@@ -148,25 +147,19 @@ export function Odontogram(props: {
           </div>
         </div>
       )}
-      <h3>Kebersihan mulut</h3>
-      <div className="chips">
-        {(["baik", "sedang", "buruk"] as const).map((value) => (
-          <button type="button" key={value} className={hygiene === value ? "on" : ""} disabled={props.disabled} onClick={() => props.onHygiene(value)}>{value}</button>
-        ))}
-      </div>
       <div className="index-pair" aria-label="Indeks dmft dan DMFT">
         <span>{index.primary}</span>
         <span>{index.permanent}</span>
       </div>
       <h3>Daftar temuan</h3>
       <ul className="finding-list">
-        {props.findings.filter((finding) => finding.location !== "sextant").map((finding) => (
+        {listed.map((finding) => (
           <li key={finding.id}>
-            {FINDING_LABEL[finding.code] ?? finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.site || finding.hygiene || ""}
+            {FINDING_LABEL[finding.code] ?? finding.code} {finding.fdi ? toothLayLabel(finding.fdi) : finding.site || ""}
             <button type="button" className="secondary" disabled={props.disabled} onClick={() => props.onDelete(finding.id)}>Hapus temuan ini</button>
           </li>
         ))}
-        {props.findings.every((finding) => finding.location === "sextant") && <li>Belum ada temuan.</li>}
+        {listed.length === 0 && <li>Belum ada temuan.</li>}
       </ul>
     </div>
   );

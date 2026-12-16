@@ -8,7 +8,6 @@ import {
   ENT_LABEL,
   EYE_LABEL,
   FINDING_LABEL,
-  HYGIENE_LABEL,
   LESION_LABEL,
   MALOC_LABEL,
   RECOMMENDATION_LABEL,
@@ -171,9 +170,6 @@ function dentalLine(finding: ReportDentalFinding): string {
     const caries = finding.fillingHasCaries ? "dengan karies aktif" : "tanpa karies aktif";
     return `${name} (${caries}) pada ${toothLayLabel(finding.fdi ?? 0)}`;
   }
-  if (finding.code === "kebersihan_mulut") {
-    return `Kebersihan mulut: ${HYGIENE_LABEL[finding.hygiene ?? ""] ?? finding.hygiene}`;
-  }
   if (finding.code === "maloklusi") {
     const where = finding.sextant ? sextantLabel(finding.sextant) : "menyeluruh";
     return `Maloklusi (${MALOC_LABEL[finding.malocclusion ?? ""] ?? finding.malocclusion}) pada ${where}`;
@@ -224,7 +220,7 @@ function sectionLines(exam: ReportExam): string[] {
     for (const tooth of missing) {
       lines.push(`${toothLayLabel(tooth.fdi)}: ${PRESENCE_LABEL[tooth.presence] ?? tooth.presence}`);
     }
-    const visibleFindings = exam.dental.findings.filter((finding) => finding.location !== "sextant");
+    const visibleFindings = exam.dental.findings.filter((finding) => finding.location !== "sextant" && finding.code !== "kebersihan_mulut");
     if (visibleFindings.length === 0) lines.push("Tidak ada temuan gigi yang dicatat.");
     for (const finding of visibleFindings) lines.push(dentalLine(finding));
     if (exam.dental.indexStatus === "lengkap" && exam.dental.dmft && exam.dental.DMFT) {
