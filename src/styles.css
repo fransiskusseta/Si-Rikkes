@@ -132,47 +132,30 @@ a.student-hit strong, button.student-hit strong { display: block; }
 .membrane-col { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
 .membrane-col legend { font-weight: 700; padding: 0; overflow-wrap: anywhere; }
 .oropharynx { min-width: 0; }
-.mouth {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  min-height: 180px;
-  background: #f6e4dc;
-  border: 2px solid #6b433c;
-  border-radius: 90px 90px 42px 42px;
-  overflow: hidden;
-}
-.uvula {
-  position: absolute;
-  left: 50%;
-  top: 16px;
-  width: 12px;
-  height: 48px;
-  transform: translateX(-50%);
-  background: #c46b78;
-  border-radius: 8px;
-  pointer-events: none;
+.mouth { position: relative; min-width: 0; }
+.oropharynx-art { width: 100%; height: auto; display: block; }
+.oropharynx-art .side-label { font: 700 16px sans-serif; fill: #3f3330; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 button.tonsil-hit {
-  min-height: 180px;
-  min-width: 0;
+  position: absolute;
+  top: 34%;
+  width: 36%;
+  height: 46%;
+  min-height: 96px;
+  min-width: 44px;
   border: 0;
+  border-radius: 46%;
   background: transparent;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 12px 8px;
+  padding: 0;
 }
-button.tonsil-hit svg { width: 72px; height: 64px; }
-button.tonsil-hit .side-name { font-size: 1.05rem; font-weight: 700; }
-button.tonsil-hit .side-state { font-size: 0.85rem; font-weight: 700; }
-button.tonsil-hit.open { background: rgba(15, 110, 86, 0.16); box-shadow: inset 0 0 0 4px #0f6e56; }
-button.tonsil-hit.marked { background: rgba(196, 107, 120, 0.16); }
-button.tonsil-hit.abnormal { background: rgba(154, 52, 18, 0.22); box-shadow: inset 0 0 0 4px #9a3412; }
-button.tonsil-hit.open.abnormal { box-shadow: inset 0 0 0 4px #9a3412; }
+button.tonsil-hit.kanan { left: 6%; }
+button.tonsil-hit.kiri { right: 6%; }
+button.tonsil-hit.open { box-shadow: inset 0 0 0 3px #0f6e56; background: rgba(15, 110, 86, 0.08); }
+button.tonsil-hit.abnormal { box-shadow: inset 0 0 0 3px #9a3412; }
+button.tonsil-hit.open.abnormal { box-shadow: inset 0 0 0 3px #9a3412; background: rgba(180, 40, 50, 0.08); }
 .tonsil-panel { margin-top: 8px; min-width: 0; }
 .tonsil-grades { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 button.tonsil-grade {

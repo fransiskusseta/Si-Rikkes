@@ -34,8 +34,9 @@ describe("THT pickers", () => {
     expect(html.indexOf("Kanan")).toBeLessThan(html.indexOf("Kiri"));
     expect(html).toContain('aria-label="Tonsil kanan"');
     expect(html).toContain('aria-label="Tonsil kiri"');
-    expect(html).toContain("tonsil-hit marked");
-    expect(html).toContain("tonsil-hit abnormal");
+    expect(html).toContain("tonsil-hit kanan marked");
+    expect(html).toContain("tonsil-hit kiri abnormal");
+    expect(html).not.toContain("Faringitis");
     expect(html).not.toContain("T1: &lt;25% orofaring");
     expect(thtFindings(state({})).filter((row) => row.code.startsWith("tonsil_"))).toEqual([
       { code: "tonsil_t1", side: "kanan" },

@@ -614,10 +614,9 @@ function EntForm(props: {
   const [nose, setNose] = useState<Choice>(marked("hidung", props.exam.entFindings.some((item) => item.side === "hidung") ? "abnormal" : completed && props.exam.outcome === "normal" ? "normal" : "unset"));
   const [noseFindings, setNoseFindings] = useState(props.exam.entFindings.filter((item) => item.side === "hidung").map((item) => item.code));
   const [tonsil, setTonsil] = useState<{ kanan: TonsilGrade | null; kiri: TonsilGrade | null }>({ kanan: initialTonsil("kanan"), kiri: initialTonsil("kiri") });
-  const [throatFindings, setThroatFindings] = useState(props.exam.entFindings.filter((item) => item.code === "faringitis" || (item.code === "lainnya" && item.side === "tenggorok")).map((item) => item.code));
   const [notes, setNotes] = useState(props.exam.ent?.notes ?? "");
   const [gaps, setGaps] = useState<string[]>([]);
-  const state: ThtState = { ear, earFindings, hearing, method, methodNote, hear, nose, noseFindings, tonsil, throatFindings };
+  const state: ThtState = { ear, earFindings, hearing, method, methodNote, hear, nose, noseFindings, tonsil, throatFindings: [] };
   const summary = thtSummary(state);
   const thtOutcome = deriveTht(state).outcome;
   const thtAnjuran = useAnjuran("tht", thtOutcome);
@@ -753,12 +752,6 @@ function EntForm(props: {
         disabled={props.readOnly}
         onChange={(side, grade) => setTonsil((current) => ({ ...current, [side]: grade }))}
       />
-      {(tonsilAbnormalSide(tonsil.kanan) || tonsilAbnormalSide(tonsil.kiri)) && (
-        <div className="chips">
-          <button type="button" aria-pressed={throatFindings.includes("faringitis")} className={throatFindings.includes("faringitis") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("faringitis") ? current.filter((code) => code !== "faringitis") : [...current, "faringitis"])}>Faringitis</button>
-          <button type="button" aria-pressed={throatFindings.includes("lainnya")} className={throatFindings.includes("lainnya") ? "on" : ""} disabled={props.readOnly} onClick={() => setThroatFindings((current) => current.includes("lainnya") ? current.filter((code) => code !== "lainnya") : [...current, "lainnya"])}>Lainnya</button>
-        </div>
-      )}
       <label>Catatan<textarea value={notes} disabled={props.readOnly} onChange={(event) => setNotes(event.target.value)} /></label>
       {summary && <p>{summary}</p>}
       <AnjuranLine text={thtAnjuran} />
@@ -766,10 +759,6 @@ function EntForm(props: {
       <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );
-}
-
-function tonsilAbnormalSide(grade: TonsilGrade | null): boolean {
-  return grade === 3 || grade === 4;
 }
 
 function EyeForm(props: {

@@ -87,7 +87,7 @@ export function emptyThtSections(state: ThtState): string[] {
 }
 
 export function thtHasKelainan(state: ThtState): boolean {
-  if (state.earFindings.length > 0 || state.nose === "abnormal" || state.throatFindings.length > 0) return true;
+  if (state.earFindings.length > 0 || state.nose === "abnormal") return true;
   if (state.hear.kanan === "curiga_gangguan" || state.hear.kiri === "curiga_gangguan") return true;
   return tonsilAbnormal(state.tonsil.kanan) || tonsilAbnormal(state.tonsil.kiri);
 }
@@ -145,7 +145,6 @@ export function thtFindings(state: ThtState): { code: string; side: string }[] {
     if (grade == null) continue;
     rows.push({ code: TONSIL_GRADES[grade].code, side });
   }
-  for (const code of state.throatFindings) rows.push({ code, side: "tenggorok" });
   return rows;
 }
 
@@ -169,7 +168,6 @@ export function thtSummary(state: ThtState): string {
     const grade = state.tonsil[side];
     if (tonsilAbnormal(grade)) parts.push(`Tonsil ${side}: T${grade}`);
   }
-  if (state.throatFindings.length) parts.push(`Tenggorok: ${state.throatFindings.map(chipLabel).join(", ")}`);
   if (state.hear.kanan === "curiga_gangguan" || state.hear.kiri === "curiga_gangguan") {
     parts.push("Pendengaran: curiga gangguan");
   }
@@ -192,7 +190,6 @@ export function suggestAnjuran(state: ThtState): string {
     notes.push("Rujuk untuk evaluasi pendengaran");
   }
   if (tonsilAbnormal(state.tonsil.kanan) || tonsilAbnormal(state.tonsil.kiri)) notes.push("Rujuk untuk evaluasi tonsil");
-  if (state.throatFindings.includes("faringitis")) notes.push("Evaluasi ulang bila keluhan tenggorok berlanjut");
   if (state.noseFindings.some((code) => code === "polip" || code === "deviasi_septum" || code === "konka_hipertrofi")) {
     notes.push("Rujuk THT");
   }

@@ -39,6 +39,7 @@ describe("tap exam status", () => {
     expect(deriveTht(ready({ tonsil: { kanan: 4, kiri: 0 } })).outcome).toBe("kelainan");
     expect(deriveTht(ready({ tonsil: { kanan: 2, kiri: null } }))).toEqual({ outcome: "normal", empty: [] });
     expect(deriveTht(ready({ tonsil: { kanan: null, kiri: null } }))).toEqual({ outcome: "normal", empty: [] });
+    expect(deriveTht(ready({ throatFindings: ["faringitis", "lainnya"] }))).toEqual({ outcome: "normal", empty: [] });
     expect(thtSummary(ready({
       ear: { kanan: "normal", kiri: "abnormal" },
       earFindings: [{ code: "serumen_sumbatan", side: "kiri" }],
