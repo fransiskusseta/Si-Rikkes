@@ -233,6 +233,16 @@ export function affectsDentalOutcome(finding: { location?: string | null; code: 
   return finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik";
 }
 
+/** Simpan derives the pos result. Kebersihan baik is still normal. Anything else recorded, including hilang karena karies, is kelainan. */
+export function gigiSaveOutcome(
+  findings: { code: string; hygiene?: string | null }[],
+  teeth: { presence?: string | null }[],
+): "normal" | "kelainan" {
+  if (teeth.some((tooth) => tooth.presence === "hilang_karies")) return "kelainan";
+  if (findings.some((finding) => finding.code !== "kebersihan_mulut" || (finding.hygiene != null && finding.hygiene !== "baik"))) return "kelainan";
+  return "normal";
+}
+
 export function findingsConflictWithPresence(presence: Presence, finding: Omit<DentalFinding, "id">): boolean {
   if (finding.location !== "gigi" || finding.fdi == null) return false;
   if (!BLOCKED_PRESENCE.has(presence)) return false;

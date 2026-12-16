@@ -7,9 +7,9 @@ import { errorText, newMutationId, rpc, type RpcResult, type SaveState } from ".
 import { queueChecklistToggle, queueFindingDelete, type DentalOp, type FindingDraft } from "../lib/dentalQueue";
 import { examFromPayload, type ExamPayload } from "../lib/examPayload";
 import { examEntryTarget, loginPath, useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
-import { affectsDentalOutcome, type Hygiene } from "../lib/clinical/odontogram";
+import { gigiSaveOutcome, type Hygiene } from "../lib/clinical/odontogram";
 import { anthropometryView, STATUS_GIZI_HEADING } from "../lib/clinical/bmiForAge";
-import { allChartFdis, chartRows } from "../lib/clinical/fdi";
+import { allChartFdis } from "../lib/clinical/fdi";
 import { restoredSection, textChoice } from "../lib/clinical/sectionChoice";
 import {
   deriveSimple,
@@ -455,40 +455,6 @@ export function ExamPage() {
             if (!current) return;
             const meta = current.meta ?? { explicit_normal_recorded: false, protocol_complete: false, index_status: "tidak_tersedia", dmft_total: null, perm_total: null, index_note: null, section_choices: null };
             enqueueDental({ kind: "protocol", mutationId: newMutationId(), complete }, { ...current, meta: { ...meta, protocol_complete: complete } });
-          }}
-          onFinish={() => {
-            const current = examRef.current;
-            if (!current) return;
-            const fdis = allChartFdis();
-            const blocking = current.findings.some((finding) => finding.code !== "kebersihan_mulut");
-            const outcome = blocking ? "kelainan" : "normal";
-            void persistChain([
-              (version) => rpc("record_explicit_normal", {
-                p_examination_id: current.id,
-                p_expected_version: version,
-                p_mutation_id: newMutationId(),
-                p_fdis: fdis,
-              }),
-              (version) => rpc("set_protocol_complete", {
-                p_examination_id: current.id,
-                p_expected_version: version,
-                p_mutation_id: newMutationId(),
-                p_complete: true,
-              }),
-              (version) => rpc("save_station_visit", {
-                p_examination_id: current.id,
-                p_expected_version: version,
-                p_mutation_id: newMutationId(),
-                p_outcome: outcome,
-                p_recommendation: currentAnjuran("gigi", outcome),
-                p_normal_explicit: outcome === "normal",
-                p_payload: {
-                  station: "gigi",
-                  explicit_fdis: outcome === "normal" ? fdis : null,
-                  sections: { gigi: outcome },
-                },
-              }),
-            ]);
           }}
           onExplicit={(fdis) => {
             const current = examRef.current;
@@ -969,58 +935,46 @@ function GigiStatus(props: {
   readOnly: boolean;
   onSave: (steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) => void;
 }) {
-  const blocking = props.exam.findings.filter((finding) => affectsDentalOutcome(finding));
-  const savedGigi = props.exam.meta?.section_choices?.gigi;
-  const [choice, setChoice] = useState<Choice>(restoredSection(savedGigi, blocking.length > 0 ? "abnormal" : props.exam.meta?.explicit_normal_recorded ? "normal" : "unset"));
-  const [gaps, setGaps] = useState<string[]>([]);
-  const gigiOutcome = choice === "unset" || (choice === "abnormal" && blocking.length === 0) ? null : choice === "abnormal" || blocking.length > 0 ? "kelainan" as const : "normal" as const;
-  const gigiAnjuran = useAnjuran("gigi", gigiOutcome);
-  const summary = blocking.map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
+  const outcome = gigiSaveOutcome(props.exam.findings, props.exam.teeth);
+  const gigiAnjuran = useAnjuran("gigi", outcome);
+  const summary = props.exam.findings.filter((finding) => finding.code !== "kebersihan_mulut" || finding.hygiene !== "baik").map((finding) => FINDING_LABEL[finding.code] ?? finding.code).join(", ");
   return (
     <form className="card" onSubmit={(event) => {
       event.preventDefault();
-      if (choice === "normal" && blocking.length > 0) {
-        setGaps(["Masih ada temuan gigi"]);
-        return;
-      }
-      const derived = deriveSimple({
-        sections: [{ name: "Gigi dan mulut", choice: choice === "abnormal" && blocking.length === 0 ? "unset" : choice }],
-        abnormal: blocking.length > 0,
-      });
-      if (derived.outcome == null) {
-        setGaps(derived.empty);
-        return;
-      }
-      setGaps([]);
-      const chart = chartRows("permanen");
-      const fdis = props.exam.teeth.length > 0 ? props.exam.teeth.map((tooth) => tooth.fdi) : [...chart.upper.flat(), ...chart.lower.flat()];
-      const recommendation = gigiAnjuran || currentAnjuran("gigi", derived.outcome as "normal" | "kelainan");
+      const fdis = allChartFdis();
+      const recommendation = gigiAnjuran || currentAnjuran("gigi", outcome);
       props.onSave([
+        (version) => rpc("record_explicit_normal", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_fdis: fdis,
+        }),
+        (version) => rpc("set_protocol_complete", {
+          p_examination_id: props.exam.id,
+          p_expected_version: version,
+          p_mutation_id: newMutationId(),
+          p_complete: true,
+        }),
         (version) => rpc("save_station_visit", {
           p_examination_id: props.exam.id,
           p_expected_version: version,
           p_mutation_id: newMutationId(),
-          p_outcome: derived.outcome,
+          p_outcome: outcome,
           p_recommendation: recommendation,
-          p_normal_explicit: derived.outcome === "normal",
+          p_normal_explicit: outcome === "normal",
           p_payload: {
             station: "gigi",
-            explicit_fdis: derived.outcome === "normal" ? fdis : null,
-            sections: { gigi: derived.outcome },
+            explicit_fdis: outcome === "normal" ? fdis : null,
+            sections: { gigi: outcome },
           },
         }),
       ]);
     }}>
       <h3>Gigi dan mulut</h3>
-      <RequiredMark label="Hasil gigi" answered={choice !== "unset"}>
-      <div className="tap-pair">
-        <button type="button" aria-pressed={choice === "normal"} className={choice === "normal" ? "on-normal" : ""} disabled={props.readOnly} onClick={() => setChoice("normal")}>Tidak ada temuan gigi/mulut</button>
-        <button type="button" aria-pressed={choice === "abnormal"} className={choice === "abnormal" ? "on-abnormal" : ""} disabled={props.readOnly} onClick={() => setChoice("abnormal")}>Ada kelainan</button>
-      </div>
-      </RequiredMark>
+      <p>Hasil: {outcome === "normal" ? "Normal" : "Ada kelainan"}. Gigi yang belum ditandai dihitung sehat saat simpan.</p>
       {summary && <p>{summary}</p>}
       <AnjuranLine text={gigiAnjuran} />
-      <GapAlert gaps={gaps} />
       <button type="submit" disabled={props.readOnly}>Simpan</button>
     </form>
   );

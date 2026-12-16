@@ -12,6 +12,7 @@ import {
   ChartError,
   affectsDentalOutcome,
   computeDentalIndex,
+  gigiSaveOutcome,
   emptyChart,
   formatExamIndex,
   type Presence,
@@ -93,11 +94,11 @@ describe("tooth tiles", () => {
       onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
-      onFinish: () => {},
     }));
     expect(archTileRows("permanen")[0].rows[0]).toEqual([17, 16, 15, 14, 13, 12, 11]);
     expect(archTileRows("permanen", true)[0].rows[0][0]).toBe(18);
     expect(archTileRows("sulung")[0].rows).toEqual([[55, 54, 53, 52, 51], [61, 62, 63, 64, 65]]);
+    expect(html).not.toContain("Selesai periksa gigi");
     expect(html).toContain("Rahang atas");
     expect(html).toContain("Rahang bawah");
     expect(html).toContain(">17<");
@@ -158,7 +159,6 @@ describe("tooth tiles", () => {
       onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
-      onFinish: () => {},
     }));
     expect(html).toContain(">18<");
     expect(html).toContain("Sembunyikan gigi bungsu");
@@ -248,7 +248,6 @@ describe("odontogram findings", () => {
       onHygiene: () => {},
       onProtocol: () => {},
       onExplicit: () => {},
-      onFinish: () => {},
     }));
     expect(html).not.toContain("Sextant");
     expect(html).not.toContain("Karang gigi");
@@ -308,6 +307,16 @@ describe("dmft / DMFT", () => {
     protocolComplete: true,
     teeth: showcaseTeeth,
     findings: showcaseFindings,
+  });
+
+  it("derives Simpan as normal only when nothing abnormal is recorded", () => {
+    expect(gigiSaveOutcome([], [])).toBe("normal");
+    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "baik" }], [])).toBe("normal");
+    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "buruk" }], [])).toBe("kelainan");
+    expect(gigiSaveOutcome([{ code: "kebersihan_mulut", hygiene: "sedang" }], [])).toBe("kelainan");
+    expect(gigiSaveOutcome([{ code: "karies", hygiene: null }], [{ presence: "ada" }])).toBe("kelainan");
+    expect(gigiSaveOutcome([], [{ presence: "hilang_karies" }])).toBe("kelainan");
+    expect(gigiSaveOutcome([], [{ presence: "hilang_fisiologis" }])).toBe("normal");
   });
 
   it("counts the mixed-dentition showcase once per tooth", () => {

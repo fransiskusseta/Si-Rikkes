@@ -50,7 +50,6 @@ export function Odontogram(props: {
   onHygiene: (hygiene: Hygiene) => void;
   onProtocol: (complete: boolean) => void;
   onExplicit: (fdis: number[]) => void;
-  onFinish: () => void;
 }) {
   const [dentition, setDentition] = useState<Dentition>("permanen");
   const [showEights, setShowEights] = useState(() => wisdomShownInitially(props.findings));
@@ -158,19 +157,6 @@ export function Odontogram(props: {
       <div className="index-pair" aria-label="Indeks dmft dan DMFT">
         <span>{index.primary}</span>
         <span>{index.permanent}</span>
-      </div>
-      <div className="row">
-        <button
-          type="button"
-          disabled={props.disabled}
-          onClick={() => {
-            if (window.confirm("Gigi yang belum dicatat pada gigi tetap, termasuk gigi 8, dan pada gigi susu akan ditandai ada dan sehat. Temuan yang sudah ada tidak dihapus. Pemeriksaan gigi ditandai selesai dan disimpan.")) {
-              props.onFinish();
-            }
-          }}
-        >
-          Selesai periksa gigi — gigi lain sehat
-        </button>
       </div>
       <h3>Daftar temuan</h3>
       <ul className="finding-list">
