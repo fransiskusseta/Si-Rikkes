@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { IdentityFollowUp } from "../../src/components/IdentityFollowUp";
-import { identityNextStep } from "../../src/lib/identify";
+import { identityNextStep, petugasOpensOwnStation, searchRoster } from "../../src/lib/identify";
 
 function htmlFor(role: string, stationCode: string | null) {
   return renderToStaticMarkup(
@@ -47,5 +47,20 @@ describe("identity confirm for an event admin", () => {
     const html = htmlFor("registrasi", null);
     expect(html).toContain("role=\"alert\"");
     expect(html).not.toContain("Buka gigi");
+  });
+
+  it("finds a child by name or number and sends a station clerk straight to that pos", () => {
+    const roster = [
+      { id: "a", full_name: "Budi Santoso", participant_no: "K3-01", class_name: "3" },
+      { id: "b", full_name: "Sari Budi", participant_no: "K3-02", class_name: "3" },
+      { id: "c", full_name: "Ani", participant_no: "K4-01", class_name: "4" },
+    ];
+    expect(searchRoster(roster, "K3-01").map((row) => row.id)).toEqual(["a"]);
+    expect(searchRoster(roster, "budi").map((row) => row.participant_no)).toEqual(["K3-01", "K3-02"]);
+    expect(searchRoster(roster, "  ")).toEqual([]);
+    expect(petugasOpensOwnStation("petugas", "mata")).toBe(true);
+    expect(petugasOpensOwnStation("petugas", null)).toBe(false);
+    expect(petugasOpensOwnStation("admin", null)).toBe(false);
+    expect(petugasOpensOwnStation("verifikator", "gigi")).toBe(false);
   });
 });

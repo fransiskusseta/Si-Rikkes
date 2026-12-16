@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { IdentityFollowUp } from "../components/IdentityFollowUp";
 import { errorText, rpc } from "../lib/api";
-import { findCachedStudent, rosterReady } from "../lib/sessionCache";
+import { petugasOpensOwnStation, searchRoster, type RosterMatch } from "../lib/identify";
+import { examStatusLabel } from "../lib/report/labels";
+import { readBootstrap, rosterReady } from "../lib/sessionCache";
+import { supabase } from "../lib/supabase";
 import { useClearOnSignOut, viewEpoch } from "../lib/sessionGate";
 import {
   cameraErrorMessage,
@@ -26,8 +29,12 @@ type Detector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: stri
 
 export function IdentifyPage() {
   const { eventId, membership } = useOutletContext<{ eventId: string; membership: Membership }>();
+  const location = useLocation();
+  const directStation = petugasOpensOwnStation(membership.role, membership.stationCode) ? membership.stationCode : null;
   const [query, setQuery] = useState("");
-  const [hit, setHit] = useState<Hit | null>(null);
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Hit | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
@@ -38,7 +45,8 @@ export function IdentifyPage() {
   const lastScan = useRef<{ token: string; at: number } | null>(null);
   useClearOnSignOut(() => {
     setQuery("");
-    setHit(null);
+    setHits([]);
+    setPicked(null);
     setConfirmed(false);
     setMessage(null);
     setSearching(false);
@@ -46,41 +54,61 @@ export function IdentifyPage() {
     lastScan.current = null;
   });
 
+  function showMatches(rows: RosterMatch[]) {
+    setHits(rows.map((row) => ({ id: row.id, full_name: row.full_name, participant_no: row.participant_no, event_classes: { name: row.class_name } })));
+    setPicked(rows.length === 1 && !directStation ? {
+      id: rows[0].id,
+      full_name: rows[0].full_name,
+      participant_no: rows[0].participant_no,
+      event_classes: { name: rows[0].class_name },
+    } : null);
+    setMessage(rows.length === 0 ? "Tidak ditemukan pada kegiatan ini." : null);
+  }
+
   async function searchValue(raw: string) {
     const seen = viewEpoch();
     setConfirmed(false);
-    setHit(null);
+    setHits([]);
+    setPicked(null);
     const value = raw.trim();
-    const hex = /^[0-9a-f]{32}$/i.test(value);
-    const no = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(value);
-    if (!hex && !no) {
-      setMessage("Masukkan nomor peserta atau token QR yang valid.");
+    if (!value) {
+      setMessage("Ketik nama atau nomor peserta.");
       return;
     }
+    const hex = /^[0-9a-f]{32}$/i.test(value);
     setSearching(true);
     setMessage("Mencari…");
     try {
-      const cached = findCachedStudent(eventId, value);
-      if (!cached && !hex && rosterReady(eventId)) {
+      if (hex) {
+        const found = await rpc("find_participant", { p_event_id: eventId, p_query: value });
         if (viewEpoch() !== seen) return;
-        setMessage("Tidak ditemukan pada kegiatan ini.");
+        if (found.error) setMessage(errorText(found.error));
+        else if (!found.data) setMessage("Tidak ditemukan pada kegiatan ini.");
+        else {
+          const row = found.data as unknown as { id: string; full_name: string; participant_no: string; class_name: string };
+          showMatches([{ id: row.id, full_name: row.full_name, participant_no: row.participant_no, class_name: row.class_name }]);
+        }
         return;
       }
-      if (cached) {
+      const roster = readBootstrap(eventId)?.roster ?? [];
+      if (!rosterReady(eventId)) {
+        const found = await rpc("find_participant", { p_event_id: eventId, p_query: value });
         if (viewEpoch() !== seen) return;
-        setHit({ id: cached.id, full_name: cached.fullName, participant_no: cached.participantNo, event_classes: { name: cached.className } });
-        setMessage(null);
+        if (found.error) setMessage(errorText(found.error));
+        else if (!found.data) setMessage("Tidak ditemukan pada kegiatan ini.");
+        else {
+          const row = found.data as unknown as { id: string; full_name: string; participant_no: string; class_name: string };
+          showMatches([{ id: row.id, full_name: row.full_name, participant_no: row.participant_no, class_name: row.class_name }]);
+        }
         return;
       }
-      const found = await rpc("find_participant", { p_event_id: eventId, p_query: value });
       if (viewEpoch() !== seen) return;
-      if (found.error) setMessage(errorText(found.error));
-      else if (!found.data) setMessage("Tidak ditemukan pada kegiatan ini.");
-      else {
-        const row = found.data as unknown as { id: string; full_name: string; participant_no: string; class_name: string };
-        setHit({ id: row.id, full_name: row.full_name, participant_no: row.participant_no, event_classes: { name: row.class_name } });
-        setMessage(null);
-      }
+      showMatches(searchRoster(roster.map((row) => ({
+        id: row.id,
+        full_name: row.full_name,
+        participant_no: row.participant_no,
+        class_name: row.class_name,
+      })), value));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Pencarian gagal.");
     } finally {
@@ -88,6 +116,45 @@ export function IdentifyPage() {
     }
   }
   searchRef.current = searchValue;
+
+  useEffect(() => {
+    const ready = (location.state as { ready?: boolean } | null)?.ready;
+    if (!ready) return;
+    setHits([]);
+    setPicked(null);
+    setConfirmed(false);
+    setQuery("");
+    setMessage(null);
+    setCameraOn(true);
+    window.setTimeout(() => document.getElementById("nomor-peserta")?.focus(), 0);
+  }, [location.key, location.state]);
+
+  useEffect(() => {
+    if (!directStation || hits.length === 0 || !supabase) {
+      setStatuses({});
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from("examinations")
+      .select("participant_id, status, outcome, event_stations!inner(code)")
+      .eq("event_id", eventId)
+      .eq("event_stations.code", directStation)
+      .in("participant_id", hits.map((row) => row.id))
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setStatuses({});
+          return;
+        }
+        const next: Record<string, string> = {};
+        for (const row of (data ?? []) as { participant_id: string; status: string; outcome: string | null }[]) {
+          next[row.participant_id] = examStatusLabel(row.status, row.outcome);
+        }
+        setStatuses(next);
+      });
+    return () => { cancelled = true; };
+  }, [directStation, eventId, hits]);
 
   useEffect(() => {
     if (!cameraOn) return;
@@ -193,12 +260,14 @@ export function IdentifyPage() {
     };
   }, [cameraOn]);
 
-  const className = Array.isArray(hit?.event_classes) ? hit?.event_classes[0]?.name : hit?.event_classes?.name;
+  const classOf = (row: Hit) => Array.isArray(row.event_classes) ? row.event_classes[0]?.name : row.event_classes?.name;
 
   return (
     <div className="card">
       <h2>Cari siswa</h2>
-      <p>QR hanya berisi token acak. Konfirmasi nama dan kelas sebelum membuka formulir. Ketik nomor jika kamera tidak bisa dipakai.</p>
+      <p>{directStation
+        ? `Ketik nama atau nomor, atau pindai QR. Ketuk nama untuk membuka pos ${directStation}.`
+        : "QR hanya berisi token acak. Konfirmasi nama dan kelas sebelum membuka formulir. Ketik nama atau nomor jika kamera tidak bisa dipakai."}</p>
       <div className="row">
         {!cameraOn ? (
           <button type="button" onClick={() => { setMessage(null); setCameraOn(true); }}>Mulai pindai</button>
@@ -220,18 +289,42 @@ export function IdentifyPage() {
           void searchValue(query);
         }}
       >
-        <label>Nomor peserta atau token<input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Nomor peserta" /></label>
+        <label>Nama atau nomor peserta<input id="nomor-peserta" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Nama atau nomor peserta" /></label>
         <button type="submit" disabled={searching}>{searching ? "Mencari…" : "Cari"}</button>
       </form>
       {message && <p role={searching ? "status" : "alert"}>{message}</p>}
-      {hit && (
+      {hits.length > 0 && (
+        <ul>
+          {hits.map((row) => {
+            const detail = `Nomor ${row.participant_no} · Kelas ${classOf(row) ?? "—"}${directStation ? ` · ${statuses[row.id] ?? "Belum diperiksa"}` : ""}`;
+            if (directStation) {
+              return (
+                <li key={row.id}>
+                  <Link className="student-hit" to={`/kegiatan/${eventId}/p/${row.id}/${directStation}`} state={{ confirmed: true }}>
+                    <strong>{row.full_name}</strong>
+                    <span>{detail}</span>
+                  </Link>
+                </li>
+              );
+            }
+            return (
+              <li key={row.id}>
+                <button type="button" className="student-hit" aria-pressed={picked?.id === row.id} onClick={() => { setPicked(row); setConfirmed(false); }}>
+                  <strong>{row.full_name}</strong>
+                  <span>{detail}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {picked && !directStation && (
         <div>
-          <p><strong>{hit.full_name}</strong><br />Nomor {hit.participant_no} · Kelas {className}</p>
           <button type="button" onClick={() => setConfirmed(true)}>Identitas sesuai</button>
           {confirmed && (
             <IdentityFollowUp
               eventId={eventId}
-              participantId={hit.id}
+              participantId={picked.id}
               role={membership.role}
               stationCode={membership.stationCode}
             />

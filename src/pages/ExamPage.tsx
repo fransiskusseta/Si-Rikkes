@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate, useLocation, useOutletContext, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import type { Membership } from "../App";
 import { Odontogram } from "../components/Odontogram";
 import { SaveNotice } from "../components/SaveNotice";
@@ -60,6 +60,7 @@ export function ExamPage() {
   const { membership } = useOutletContext<{ eventId: string; membership: Membership }>();
   const { eventId = "", participantId = "", station = "" } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const routeConfirmed = Boolean((location.state as { confirmed?: boolean } | null)?.confirmed);
   const [accepted, setAccepted] = useState(routeConfirmed);
   const [student, setStudent] = useState<{ full_name: string; participant_no: string; className: string; sex: string | null; birthDate: string | null; eventDate: string | null } | null>(null);
@@ -167,6 +168,12 @@ export function ExamPage() {
     setSave("saved");
     setDetail(undefined);
     invalidateBootstrap(eventId);
+    returnToSearch();
+  }
+
+  function returnToSearch() {
+    if (membership.role !== "petugas" || !membership.stationCode) return;
+    navigate(`/kegiatan/${eventId}/cari`, { replace: true, state: { ready: true } });
   }
 
   async function persistChain(steps: Array<(version: number) => Promise<{ data: RpcResult | null; error: { message?: string; code?: string } | null }>>) {
@@ -202,6 +209,7 @@ export function ExamPage() {
     setSave("saved");
     setDetail(undefined);
     invalidateBootstrap(eventId);
+    returnToSearch();
   }
 
   function findingBody(finding: FindingDraft) {

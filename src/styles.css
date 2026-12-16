@@ -121,6 +121,12 @@ button.wisdom-switch.on { background: #0f6e56; color: white; }
 .req-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 700; }
 .wajib { background: #9a3412; color: white; border-radius: 999px; padding: 1px 8px; font-size: 0.75rem; font-weight: 700; }
 .anjuran-line { overflow-wrap: anywhere; }
+a.student-hit, button.student-hit {
+  display: block; width: 100%; min-height: 44px; margin: 8px 0; padding: 8px 10px;
+  text-align: left; text-decoration: none; color: inherit; background: white;
+  border: 1px solid var(--line); border-radius: 12px;
+}
+a.student-hit strong, button.student-hit strong { display: block; }
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; min-width: 0; }
 .two-col > * { min-width: 0; }
 .tonsil-col, .membrane-col { border: 0; margin: 8px 0 0; padding: 0; min-width: 0; }
