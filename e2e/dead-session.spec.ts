@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 
 const eventId = "ae6553ce-3edc-4429-8728-49b9d302789f";
 const gigiId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
-const umumId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
 
 function token(sub: string): string {
   const payload = Buffer.from(JSON.stringify({
