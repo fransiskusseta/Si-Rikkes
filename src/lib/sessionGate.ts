@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { forgetRememberedUser } from "./perf";
 import { clearSessionCache } from "./sessionCache";
 
 /**
@@ -13,6 +14,7 @@ export interface GateSession {
 export interface SessionGate {
   initial: Promise<GateSession | null>;
   latched: () => string | null;
+  drop: () => void;
   unsubscribe: () => void;
 }
 
@@ -42,6 +44,9 @@ export function createSessionGate(auth: AuthSource): SessionGate {
   return {
     initial,
     latched: () => token,
+    drop: () => {
+      token = null;
+    },
     unsubscribe: () => data.subscription.unsubscribe(),
   };
 }
@@ -146,13 +151,16 @@ export function noteSignedOut(storage: KeyValue | null = browserStorage()): void
 export function beginLogout(storage: KeyValue | null = browserStorage()): void {
   blockReturn = true;
   noteSignedOut(storage);
+  forgetRememberedUser();
+  installedGate()?.drop();
 }
 
-/** Leave the screen first. Sign-out continues after navigation. */
-export function leaveImmediately(navigate: (to: string) => void, signOut: () => Promise<unknown>, storage: KeyValue | null = browserStorage()): void {
+/** Clear the local session before leaving, so the login page cannot reuse it. */
+export async function leaveImmediately(navigate: (to: string) => void, signOut: () => Promise<unknown>, storage: KeyValue | null = browserStorage()): Promise<void> {
+  beginLogout(storage);
+  await signOut();
   beginLogout(storage);
   navigate("/masuk");
-  void signOut();
 }
 
 export function endLogoutRedirect(): void {

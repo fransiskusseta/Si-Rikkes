@@ -29,6 +29,10 @@ export function answerNextUserLookup(user: unknown): void {
   rememberedUser = user;
 }
 
+export function forgetRememberedUser(): void {
+  rememberedUser = null;
+}
+
 export function timedFetch(base: typeof fetch): typeof fetch {
   return async (input, init) => {
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

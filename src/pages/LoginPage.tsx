@@ -30,7 +30,17 @@ export function LoginPage() {
   const [params] = useSearchParams();
   useEffect(() => {
     endLogoutRedirect();
-  }, []);
+    let live = true;
+    void (async () => {
+      if (!supabase) return;
+      const { data } = await supabase.auth.getSession();
+      if (!live || !data.session?.access_token) return;
+      navigate("/kegiatan", { replace: true });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [navigate]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(configError());
@@ -57,6 +67,7 @@ export function LoginPage() {
             setMessage(failure);
             return;
           }
+          endLogoutRedirect();
           const next = consumeReturn(params.get("next"), params.get("ticket"), browserStorage());
           const form = next ? parseExamPath(next) : null;
           const membership = form ? await membershipForEvent(form.eventId) : null;

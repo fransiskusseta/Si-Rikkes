@@ -50,12 +50,12 @@ export function NewPasswordPage() {
             const expired = /expired|invalid|session|jwt/i.test(error.message);
             if (expired) {
               setRecoveryBoot({ status: "invalid" });
-              await supabase.auth.signOut();
+              await supabase.auth.signOut({ scope: "local" });
             }
             setProblem(expired ? RESET_INVALID_MESSAGE : `Password tidak memenuhi ketentuan. Gunakan minimal ${PASSWORD_MIN_LENGTH} karakter.`);
             return;
           }
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
           setRecoveryBoot({ status: "idle" });
           navigate("/masuk?baru=1", { replace: true });
         }}

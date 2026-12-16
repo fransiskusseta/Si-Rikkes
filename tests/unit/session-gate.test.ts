@@ -146,7 +146,7 @@ describe("exam route reload waits for the session", () => {
     stop();
   });
 
-  it("reuses the latched session and leaves before sign-out finishes", async () => {
+  it("reuses the latched session and leaves only after local sign-out", async () => {
     const { auth, emit } = deferredAuth();
     const gate = createSessionGate(auth);
     let reads = 0;
@@ -171,11 +171,11 @@ describe("exam route reload waits for the session", () => {
     const hang = new Promise<void>((resolve) => {
       release = resolve;
     });
-    leaveImmediately(() => order.push("navigate"), () => hang.then(() => order.push("signed-out")), memory());
-    expect(order).toEqual(["navigate"]);
+    const leaving = leaveImmediately(() => order.push("navigate"), () => hang.then(() => order.push("signed-out")), memory());
+    expect(order).toEqual([]);
     release();
-    await hang;
-    expect(order).toEqual(["navigate", "signed-out"]);
+    await leaving;
+    expect(order).toEqual(["signed-out", "navigate"]);
   });
 
   it("says the session ended when the RPC is rejected as anonymous", () => {

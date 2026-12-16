@@ -181,7 +181,7 @@ function EventShell() {
         <button
           type="button"
           className="secondary"
-          onClick={() => leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut() ?? Promise.resolve())}
+          onClick={() => { void leaveImmediately((to) => navigate(to, { replace: true }), () => supabase?.auth.signOut({ scope: "local" }) ?? Promise.resolve()); }}
         >
           Keluar
         </button>
