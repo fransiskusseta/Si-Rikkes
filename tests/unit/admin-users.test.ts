@@ -28,6 +28,7 @@ function deps(over: Partial<AdminDeps> = {}): AdminDeps & { deleted: string[]; a
     callerRole: async () => "admin",
     listAccounts: async () => [],
     emailTaken: async () => false,
+    usernameTaken: async () => false,
     createAuthUser: async () => ({ id: staffId }),
     deleteAuthUser: async (userId) => { deleted.push(userId); return { error: null }; },
     insertStaff: async () => ({ error: null }),
@@ -41,7 +42,7 @@ function deps(over: Partial<AdminDeps> = {}): AdminDeps & { deleted: string[]; a
 }
 
 function account(over: Partial<AccountRow> = {}): AccountRow {
-  return { user_id: staffId, full_name: "Sari", email: "sari@example.com", role: "petugas", station_code: "gigi", status: "active", ...over };
+  return { user_id: staffId, full_name: "Sari", username: "sari.gigi", email: "sari@example.com", role: "petugas", station_code: "gigi", status: "active", ...over };
 }
 
 describe("admin user rules", () => {
@@ -68,6 +69,26 @@ describe("admin user rules", () => {
     expect(denied.body.error).toBe(MSG.forbidden);
     const anon = await handleAdminUsers(null, { op: "set_password", event_id: eventId, user_id: staffId, password }, deps());
     expect(anon.status).toBe(401);
+  });
+
+  it("stores a username and an internal email when no email is given", async () => {
+    let createdEmail = "";
+    const tools = deps({
+      createAuthUser: async (email) => {
+        createdEmail = email;
+        return { id: staffId };
+      },
+    });
+    const created = await handleAdminUsers("jwt", {
+      op: "create_user", event_id: eventId, full_name: "Sari", username: "Sari.Gigi", email: " ", role: "petugas", station_code: "gigi", password,
+    }, tools);
+    expect(created.status).toBe(200);
+    expect(createdEmail).toBe("sari.gigi@si-rikkes.local");
+    expect(created.body.account).toMatchObject({ username: "sari.gigi", email: "sari.gigi@si-rikkes.local" });
+    const taken = await handleAdminUsers("jwt", {
+      op: "create_user", event_id: eventId, full_name: "Sari", username: "sari.gigi", role: "petugas", station_code: "gigi", password,
+    }, deps({ usernameTaken: async () => true }));
+    expect(taken).toMatchObject({ status: 409, body: { error: MSG.usernameTaken } });
   });
 
   it("creates a user, audits it, and deletes the auth user if the role insert fails", async () => {
@@ -165,6 +186,7 @@ describe("kelola akun screen", () => {
     expect(html).toContain("Kelola akun");
     expect(html).toContain("Tambah akun");
     expect(html).toContain("Sari");
+    expect(html).toContain("sari.gigi");
     expect(html).toContain("sari@example.com");
     expect(html).toContain("gigi");
     expect(html).toContain("Atur password baru");

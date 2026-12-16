@@ -47,6 +47,7 @@ if (process.env.SKIP_DB_SETUP !== "1") {
   psqlFile("supabase/migrations/20261216100000_revoke_default_privileges.sql");
   psqlFile("supabase/migrations/20261216110000_eye_correction_values.sql");
   psqlFile("supabase/migrations/20261216120000_add_member_by_email.sql");
+  psqlFile("supabase/migrations/20261216230000_staff_usernames.sql");
   psqlFile("supabase/seed/synthetic.sql");
 }
 
@@ -1625,6 +1626,7 @@ await check("hosted seed leaves auth refs null and first-admin SQL matches the s
     "supabase/migrations/20261216100000_revoke_default_privileges.sql",
     "supabase/migrations/20261216110000_eye_correction_values.sql",
     "supabase/migrations/20261216120000_add_member_by_email.sql",
+    "supabase/migrations/20261216230000_staff_usernames.sql",
     "supabase/seed/synthetic_hosted.sql",
   ]) {
     psqlFileOn(hostedDb, file);

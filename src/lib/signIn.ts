@@ -10,10 +10,27 @@ import { supabase } from "./supabase";
  * This posts the password grant directly, so it does not wait on getSession,
  * then records the queued time and the separate session-settle call.
  */
-export async function signInWithPassword(email: string, password: string): Promise<string | null> {
+export const LOGIN_FAILED = "Nama pengguna atau kata sandi salah";
+
+/** An address goes through as typed. A username uses the email resolve_login returned. */
+export function loginTarget(identifier: string, resolvedEmail: string | null): string | null {
+  const value = identifier.trim();
+  if (value.includes("@")) return value;
+  if (!resolvedEmail || !resolvedEmail.includes("@")) return null;
+  return resolvedEmail;
+}
+
+export async function signInWithPassword(identifier: string, password: string): Promise<string | null> {
   const base = import.meta.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (!base || !key || !supabase) return "Supabase belum dikonfigurasi.";
+  const typed = identifier.trim();
+  let email = typed;
+  if (!typed.includes("@")) {
+    const { data, error } = await supabase.rpc("resolve_login", { p_username: typed.toLowerCase() });
+    email = loginTarget(typed, error ? null : typeof data === "string" ? data : null) ?? "";
+    if (!email) return LOGIN_FAILED;
+  }
   const endpoint = `${base}/auth/v1/token?grant_type=password`;
   const started = performance.now();
   let response: Response;
@@ -33,7 +50,7 @@ export async function signInWithPassword(email: string, password: string): Promi
   logTokenTiming(endpoint, performance.now() - started);
   const body = await response.json().catch(() => null) as { access_token?: string; refresh_token?: string; user?: unknown } | null;
   if (!response.ok || !body?.access_token || !body.refresh_token) {
-    return "Masuk gagal. Periksa email dan kata sandi.";
+    return LOGIN_FAILED;
   }
   if (body.user) answerNextUserLookup(body.user);
   const settleStarted = performance.now();
@@ -42,7 +59,7 @@ export async function signInWithPassword(email: string, password: string): Promi
     refresh_token: body.refresh_token,
   });
   if (perfOn()) console.info(`[perf] auth session settle ${Math.round(performance.now() - settleStarted)}ms`);
-  if (error) return "Masuk gagal. Periksa email dan kata sandi.";
+  if (error) return LOGIN_FAILED;
   return null;
 }
 

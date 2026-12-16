@@ -4,7 +4,7 @@ import type { Membership } from "../App";
 import { errorText } from "../lib/api";
 import { supabase } from "../lib/supabase";
 
-interface Member { id: string; role: string; status: string; user_id: string; event_stations: { code: string } | { code: string }[] | null }
+interface Member { id: string; role: string; status: string; user_id: string; username: string | null; event_stations: { code: string } | { code: string }[] | null }
 
 const ROLES = ["admin", "registrasi", "petugas", "verifikator", "koordinator", "petugas_cetak"];
 
@@ -20,8 +20,17 @@ export function StaffPage() {
 
   async function load() {
     const { data, error } = await supabase!.from("event_memberships").select("id, role, status, user_id, event_stations(code)").eq("event_id", eventId);
-    if (error) setMessage(errorText(error));
-    else setRows((data ?? []) as Member[]);
+    if (error) {
+      setMessage(errorText(error));
+      return;
+    }
+    const members = (data ?? []) as Omit<Member, "username">[];
+    const ids = members.map((row) => row.user_id);
+    const profiles = ids.length
+      ? await supabase!.from("staff_profiles").select("user_id, username").in("user_id", ids)
+      : { data: [], error: null };
+    const names = new Map((profiles.data ?? []).map((row) => [String(row.user_id), (row.username as string | null) ?? null]));
+    setRows(members.map((row) => ({ ...row, username: names.get(row.user_id) ?? null })));
   }
   useEffect(() => { void load(); }, [eventId]);
   if (membership.role !== "admin") return <p>Hanya admin yang mengelola petugas.</p>;
@@ -29,13 +38,13 @@ export function StaffPage() {
   return (
     <div className="card">
       <h2>Petugas</h2>
-      <p className="muted">Tambahkan orang yang sudah punya akun, dengan email. Satu orang punya satu peran pada kegiatan ini. Satu kegiatan boleh punya lebih dari satu admin.</p>
+      <p className="muted">Tambahkan orang yang sudah punya akun, dengan nama pengguna atau email. Satu orang punya satu peran pada kegiatan ini. Satu kegiatan boleh punya lebih dari satu admin.</p>
       <ul>
         {rows.map((row) => {
           const stationCode = Array.isArray(row.event_stations) ? row.event_stations[0]?.code : row.event_stations?.code;
           return (
             <li key={row.id}>
-              {row.role} {stationCode ? `(${stationCode})` : ""} · {row.status} · {row.user_id}
+              {row.username || "—"} · {row.role} {stationCode ? `(${stationCode})` : ""} · {row.status} · {row.user_id}
               {row.status === "active" && (
                 <button type="button" className="secondary" onClick={async () => {
                   const { error } = await supabase!.rpc("revoke_membership", { p_membership_id: row.id });
@@ -62,7 +71,7 @@ export function StaffPage() {
           await load();
         }
       }}>
-        <label>Email<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+        <label>Nama pengguna atau email<input aria-label="Nama pengguna atau email" type="text" value={email} onChange={(event) => setEmail(event.target.value)} required autoCapitalize="none" /></label>
         <label>Nama (opsional)<input value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
         <label>Peran
           <select value={role} onChange={(event) => setRole(event.target.value)}>

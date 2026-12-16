@@ -51,6 +51,8 @@ const SERVER_MESSAGE: Record<string, string> = {
   mutation_id_conflict: "Simpanan ini bentrok. Ulangi.",
   forbidden: "Tidak ada izin.",
   unauthenticated: "Sesi berakhir, silakan masuk lagi.",
+  invalid_username: "Nama pengguna 3–32 karakter: huruf kecil, angka, titik, garis bawah, atau strip.",
+  username_taken: "Nama pengguna sudah terdaftar.",
 };
 
 export function errorText(error: { message?: string; code?: string; status?: number } | null): string {

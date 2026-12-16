@@ -64,8 +64,8 @@ export function LoginPage() {
         }}
       >
         <label>
-          Email
-          <input aria-label="Email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          Nama pengguna atau email
+          <input aria-label="Nama pengguna atau email" type="text" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </label>
         <label>
           Kata sandi

@@ -9,6 +9,8 @@ export const MSG = {
   session: "Sesi berakhir, silakan masuk lagi.",
   forbidden: "Hanya admin kegiatan yang dapat mengelola akun.",
   email: "Masukkan email yang valid.",
+  username: "Nama pengguna 3–32 karakter: huruf kecil, angka, titik, garis bawah, atau strip.",
+  usernameTaken: "Nama pengguna sudah terdaftar.",
   duplicate: "Email sudah terdaftar.",
   passwordShort: "Password minimal 8 karakter.",
   passwordLong: "Password terlalu panjang. Maksimal 72 byte.",
@@ -30,6 +32,7 @@ export const MSG = {
 export interface AccountRow {
   user_id: string;
   full_name: string;
+  username?: string;
   email: string;
   role: StaffRole;
   station_code: string | null;
@@ -41,9 +44,10 @@ export interface AdminDeps {
   callerRole(userId: string, eventId: string): Promise<string | null>;
   listAccounts(eventId: string): Promise<AccountRow[]>;
   emailTaken(email: string): Promise<boolean>;
+  usernameTaken(username: string): Promise<boolean>;
   createAuthUser(email: string, password: string): Promise<{ id: string } | { error: "duplicate" | "rate" | "other" }>;
   deleteAuthUser(userId: string): Promise<{ error: string | null }>;
-  insertStaff(input: { eventId: string; userId: string; fullName: string; role: StaffRole; stationCode: string | null }): Promise<{ error: "duplicate" | "bad_station" | "db" | null }>;
+  insertStaff(input: { eventId: string; userId: string; fullName: string; username: string | null; role: StaffRole; stationCode: string | null }): Promise<{ error: "duplicate" | "bad_station" | "db" | null }>;
   updateRole(input: { eventId: string; userId: string; role: StaffRole; stationCode: string | null }): Promise<{ error: "not_found" | "bad_station" | "db" | null; account?: AccountRow }>;
   targetIsStaff(eventId: string, userId: string): Promise<boolean>;
   setPassword(userId: string, password: string): Promise<{ error: "rate" | "other" | null }>;
@@ -58,6 +62,10 @@ export function passwordIssue(password: string): string | null {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const USERNAME = /^[a-z0-9._-]{3,32}$/;
+export function internalEmail(username: string): string {
+  return `${username}@si-rikkes.local`;
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function randomPassword(length = 16, random: (size: number) => Uint8Array = (size) => crypto.getRandomValues(new Uint8Array(size))): string {
@@ -117,16 +125,20 @@ export async function handleAdminUsers(jwt: string | null, raw: unknown, deps: A
 
   if (op === "create_user") {
     const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+    let email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const role = typeof body.role === "string" ? body.role : "";
     const station = typeof body.station_code === "string" ? body.station_code : null;
     const password = typeof body.password === "string" ? body.password : "";
     if (fullName.length < 2 || !isRole(role)) return json(400, { ok: false, error: MSG.badRequest });
+    if (username && !USERNAME.test(username)) return json(400, { ok: false, error: MSG.username });
+    if (!email && username) email = internalEmail(username);
     if (!EMAIL.test(email)) return json(400, { ok: false, error: MSG.email });
     if (role === "petugas" && !station) return json(400, { ok: false, error: MSG.stationRequired });
     if (role !== "petugas" && station) return json(400, { ok: false, error: MSG.stationForbidden });
     const issue = passwordIssue(password);
     if (issue) return json(400, { ok: false, error: issue });
+    if (username && await deps.usernameTaken(username)) return json(409, { ok: false, error: MSG.usernameTaken });
     if (await deps.emailTaken(email)) return json(409, { ok: false, error: MSG.duplicate });
     const created = await deps.createAuthUser(email, password);
     if ("error" in created) {
@@ -134,7 +146,7 @@ export async function handleAdminUsers(jwt: string | null, raw: unknown, deps: A
       if (created.error === "rate") return json(429, { ok: false, error: MSG.rate });
       return json(500, { ok: false, error: MSG.rolledBack });
     }
-    const inserted = await deps.insertStaff({ eventId, userId: created.id, fullName, role, stationCode: station });
+    const inserted = await deps.insertStaff({ eventId, userId: created.id, fullName, username: username || null, role, stationCode: station });
     if (inserted.error) {
       const removed = await deps.deleteAuthUser(created.id);
       if (removed.error) return json(500, { ok: false, error: `${MSG.rollbackFailed} ${removed.error}` });
@@ -142,7 +154,7 @@ export async function handleAdminUsers(jwt: string | null, raw: unknown, deps: A
       if (inserted.error === "bad_station") return json(400, { ok: false, error: MSG.stationUnknown });
       return json(500, { ok: false, error: MSG.rolledBack });
     }
-    const account: AccountRow = { user_id: created.id, full_name: fullName, email, role, station_code: station, status: "active" };
+    const account: AccountRow = { user_id: created.id, full_name: fullName, username: username || undefined, email, role, station_code: station, status: "active" };
     try {
       await deps.audit({ actorId: callerId, eventId, action: "create_user", targetId: created.id });
     } catch {

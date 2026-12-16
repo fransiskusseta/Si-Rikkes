@@ -3,7 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import type { Membership } from "../App";
 import { errorText, rpc } from "../lib/api";
 import { callAdminUsers, type AccountRow } from "../lib/adminUsers";
-import { MSG, STAFF_ROLES, passwordIssue, randomPassword, type StaffRole } from "../../supabase/functions/admin-users/handler";
+import { MSG, STAFF_ROLES, USERNAME, internalEmail, passwordIssue, randomPassword, type StaffRole } from "../../supabase/functions/admin-users/handler";
 
 const STATIONS = ["umum", "gigi", "tht", "mata"];
 
@@ -93,7 +93,7 @@ export function AccountsView(props: {
       <ul>
         {props.rows.map((row) => (
           <li key={row.user_id}>
-            <strong>{row.full_name || "Tanpa nama"}</strong> · {row.email} · {row.role}{row.station_code ? ` (${row.station_code})` : ""} · {row.status}
+            <strong>{row.full_name || "Tanpa nama"}</strong> · {row.username || "—"} · {row.email} · {row.role}{row.station_code ? ` (${row.station_code})` : ""} · {row.status}
             <button type="button" className="secondary" onClick={() => props.onPassword(row)}>Atur password baru</button>
             <button type="button" className="secondary" onClick={() => props.onEdit(row)}>Ubah peran/pos</button>
           </li>
@@ -136,6 +136,7 @@ function PasswordFields(props: ReturnType<typeof usePasswordFields>) {
 
 function CreateAccountForm(props: { eventId: string; onClose: () => void; onCreated: (account: AccountRow) => void; onError: (message: string) => void }) {
   const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<StaffRole>("petugas");
   const [station, setStation] = useState("umum");
@@ -153,26 +154,37 @@ function CreateAccountForm(props: { eventId: string; onClose: () => void; onCrea
         props.onError(issue);
         return;
       }
+      const name = username.trim().toLowerCase();
+      if (!USERNAME.test(name)) {
+        props.onError(MSG.username);
+        return;
+      }
+      const address = email.trim().toLowerCase() || internalEmail(name);
       setBusy(true);
       const result = await callAdminUsers({
         op: "create_user",
         event_id: props.eventId,
         full_name: fullName,
-        email,
+        username: name,
+        email: address,
         role,
         station_code: role === "petugas" ? station : null,
         password: fields.password,
       });
-      setBusy(false);
       if (!result.body.ok || !result.body.account) {
+        setBusy(false);
         props.onError(result.body.error ?? MSG.rolledBack);
         return;
       }
-      props.onCreated(result.body.account);
+      const named = await rpc("set_staff_username", { p_user_id: result.body.account.user_id, p_username: name });
+      setBusy(false);
+      props.onCreated({ ...result.body.account, username: name, email: address });
+      if (named.error) props.onError(errorText(named.error));
     }}>
       <h3>Tambah akun</h3>
       <label>Nama<input aria-label="Nama" value={fullName} onChange={(event) => setFullName(event.target.value)} required minLength={2} /></label>
-      <label>Email<input aria-label="Email akun" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+      <label>Nama pengguna<input aria-label="Nama pengguna" value={username} onChange={(event) => setUsername(event.target.value)} required autoCapitalize="none" /></label>
+      <label>Email (opsional)<input aria-label="Email akun" type="text" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
       <RoleFields role={role} station={station} onRole={setRole} onStation={setStation} />
       <PasswordFields {...fields} />
       <p className="muted">Tidak ada email undangan. Berikan password ini langsung kepada pemilik akun.</p>

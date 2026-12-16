@@ -54,9 +54,10 @@ Deno.serve(async (request) => {
       if (error || !data) return [];
       const ids = data.map((row) => String(row.user_id));
       const profiles = ids.length
-        ? await admin.from("staff_profiles").select("user_id, full_name").in("user_id", ids)
+        ? await admin.from("staff_profiles").select("user_id, full_name, username").in("user_id", ids)
         : { data: [] };
       const names = new Map((profiles.data ?? []).map((row) => [String(row.user_id), String(row.full_name)]));
+      const usernames = new Map((profiles.data ?? []).map((row) => [String(row.user_id), String(row.username ?? "")]));
       const emails = new Map<string, string>();
       await Promise.all(ids.map(async (id) => {
         const user = await admin.auth.admin.getUserById(id);
@@ -68,6 +69,7 @@ Deno.serve(async (request) => {
         const account: AccountRow = {
           user_id: String(row.user_id),
           full_name: names.get(String(row.user_id)) ?? "",
+          username: usernames.get(String(row.user_id)) ?? "",
           email: emails.get(String(row.user_id)) ?? "",
           role: row.role as StaffRole,
           station_code: code,
@@ -75,6 +77,10 @@ Deno.serve(async (request) => {
         };
         return account;
       });
+    },
+    async usernameTaken(username) {
+      const { data } = await admin.from("staff_profiles").select("user_id").eq("username", username).maybeSingle();
+      return Boolean(data?.user_id);
     },
     async emailTaken(email) {
       for (let page = 1; page <= 5; page += 1) {
@@ -107,7 +113,11 @@ Deno.serve(async (request) => {
         if (!station.data?.id) return { error: "bad_station" as const };
         stationId = String(station.data.id);
       }
-      const profile = await admin.from("staff_profiles").upsert({ user_id: input.userId, full_name: input.fullName });
+      const profile = await admin.from("staff_profiles").upsert({
+        user_id: input.userId,
+        full_name: input.fullName,
+        ...(input.username ? { username: input.username } : {}),
+      });
       if (profile.error) return { error: "db" as const };
       const membership = await admin.from("event_memberships").insert({
         event_id: input.eventId,
@@ -133,7 +143,7 @@ Deno.serve(async (request) => {
       if (!existing.data) return { error: "not_found" as const };
       const saved = await admin.from("event_memberships").update({ role: input.role, station_id: stationId, status: "active" }).eq("id", existing.data.id).select("user_id, role, status, event_stations(code)").single();
       if (saved.error || !saved.data) return { error: "db" as const };
-      const profile = await admin.from("staff_profiles").select("full_name").eq("user_id", input.userId).maybeSingle();
+      const profile = await admin.from("staff_profiles").select("full_name, username").eq("user_id", input.userId).maybeSingle();
       const user = await admin.auth.admin.getUserById(input.userId);
       const station = saved.data.event_stations as { code: string } | { code: string }[] | null;
       return {
@@ -141,6 +151,7 @@ Deno.serve(async (request) => {
         account: {
           user_id: input.userId,
           full_name: profile.data?.full_name ?? "",
+          username: profile.data?.username ?? "",
           email: user.data.user?.email ?? "",
           role: saved.data.role as StaffRole,
           station_code: Array.isArray(station) ? station[0]?.code ?? null : station?.code ?? null,
