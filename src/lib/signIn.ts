@@ -1,5 +1,5 @@
 import { answerNextUserLookup, forgetRememberedUser, perfOn } from "./perf";
-import { beginLogout } from "./sessionGate";
+import { beginLogout, clearSupabaseStorage } from "./sessionGate";
 import { supabase } from "./supabase";
 
 /**
@@ -43,7 +43,12 @@ export async function signInWithPassword(identifier: string, password: string): 
   if (!base || !key || !supabase) return "Supabase belum dikonfigurasi.";
   forgetRememberedUser();
   beginLogout();
-  await supabase.auth.signOut({ scope: "local" });
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch {
+    // The stored session is removed below regardless of the server answer.
+  }
+  clearSupabaseStorage();
   beginLogout();
   const typed = identifier.trim();
   let email = typed;
@@ -88,7 +93,12 @@ export async function signInWithPassword(identifier: string, password: string): 
   const sessionUserId = data.session?.access_token ? userIdFromToken(data.session.access_token) : null;
   if (error || !loginSessionIsNew(grantedUserId, sessionUserId)) {
     forgetRememberedUser();
-    await supabase.auth.signOut({ scope: "local" });
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } catch {
+      // cleared below
+    }
+    clearSupabaseStorage();
     beginLogout();
     return LOGIN_FAILED;
   }

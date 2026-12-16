@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { authToken, userIdFromAccessToken } from "../lib/api";
 import { RESET_SAVED_MESSAGE } from "../lib/passwordReset";
 import { signInWithPassword } from "../lib/signIn";
-import { browserStorage, consumeReturn, endLogoutRedirect, parseExamPath, postLoginDestination } from "../lib/sessionGate";
+import { browserStorage, clearDeadStoredSession, consumeReturn, endLogoutRedirect, parseExamPath, postLoginDestination } from "../lib/sessionGate";
 import { configError, supabase } from "../lib/supabase";
 
 async function membershipForEvent(eventId: string): Promise<{ role: string; stationCode: string | null } | null> {
@@ -33,8 +33,12 @@ export function LoginPage() {
     let live = true;
     void (async () => {
       if (!supabase) return;
-      const { data } = await supabase.auth.getSession();
+      const client = supabase;
+      const { data } = await client.auth.getSession();
       if (!live || !data.session?.access_token) return;
+      // A stored session the server already ended must not bounce back into the app.
+      if (await clearDeadStoredSession(client.auth)) return;
+      if (!live) return;
       navigate("/kegiatan", { replace: true });
     })();
     return () => {

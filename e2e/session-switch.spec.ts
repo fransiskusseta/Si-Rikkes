@@ -27,8 +27,11 @@ function session(sub: string, email: string) {
 test("logout then a failed login does not keep the previous pos, and a later login shows the new pos", async ({ page }) => {
   const gigi = session(gigiId, "seta.fransiskus+gigi@gmail.com");
   const umum = session(umumId, "seta.fransiskus+umum@gmail.com");
+  // Seed once per tab: Keluar now reloads #/masuk, and a re-seed on reload would fake a session.
   await page.addInitScript((stored) => {
+    if (sessionStorage.getItem("seeded")) return;
     localStorage.setItem("sb-example-auth-token", JSON.stringify(stored));
+    sessionStorage.setItem("seeded", "1");
   }, gigi);
 
   await page.route("https://example.supabase.co/**", async (route) => {

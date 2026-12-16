@@ -155,12 +155,140 @@ export function beginLogout(storage: KeyValue | null = browserStorage()): void {
   installedGate()?.drop();
 }
 
-/** Clear the local session before leaving, so the login page cannot reuse it. */
-export async function leaveImmediately(navigate: (to: string) => void, signOut: () => Promise<unknown>, storage: KeyValue | null = browserStorage()): Promise<void> {
+type RemovableStore = Pick<Storage, "length" | "key" | "removeItem">;
+
+function browserStores(): RemovableStore[] {
+  const stores: RemovableStore[] = [];
+  try {
+    if (typeof localStorage !== "undefined") stores.push(localStorage);
+  } catch {
+    // Storage can be blocked; nothing to clear then.
+  }
+  try {
+    if (typeof sessionStorage !== "undefined") stores.push(sessionStorage);
+  } catch {
+    // ignore
+  }
+  return stores;
+}
+
+/**
+ * Drop every Supabase auth key (sb-*-auth-token, code verifier, user) from
+ * localStorage and sessionStorage, whatever the auth client's own signOut did.
+ */
+export function clearSupabaseStorage(stores: RemovableStore[] = browserStores()): void {
+  for (const store of stores) {
+    try {
+      const names: string[] = [];
+      for (let index = 0; index < store.length; index += 1) {
+        const name = store.key(index);
+        if (name?.startsWith("sb-")) names.push(name);
+      }
+      for (const name of names) store.removeItem(name);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Load #/masuk fresh so no in-memory session or screen of the previous user survives. */
+export function reloadAtLogin(): void {
+  if (typeof window === "undefined") return;
+  const base = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  try {
+    window.location.replace(`${base}#/masuk`);
+  } catch {
+    // ignore
+  }
+  window.location.reload();
+}
+
+const SIGN_OUT_WAIT_MS = 3_000;
+
+/**
+ * Explicit Keluar. Always ends the local session, even when the server rejects
+ * the logout (e.g. 403 session_not_found makes auth-js skip removing the stored
+ * session) or signOut throws or hangs.
+ */
+export async function leaveImmediately(
+  navigate: (to: string) => void,
+  signOut: () => Promise<unknown>,
+  storage: KeyValue | null = browserStorage(),
+  reload: (() => void) | null = typeof window === "undefined" ? null : reloadAtLogin,
+): Promise<void> {
   beginLogout(storage);
-  await signOut();
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => signOut()).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, SIGN_OUT_WAIT_MS)),
+    ]);
+  } catch {
+    // ignore: the local session is cleared below regardless
+  }
+  clearSupabaseStorage();
   beginLogout(storage);
+  if (reload) {
+    reload();
+    return;
+  }
   navigate("/masuk");
+}
+
+/** True when the auth server says the stored session or user no longer exists. Network errors are not dead sessions. */
+export function isDeadSessionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { name, code, status, message } = error as { name?: unknown; code?: unknown; status?: unknown; message?: unknown };
+  if (name === "AuthRetryableFetchError") return false;
+  if (name === "AuthSessionMissingError") return true;
+  if (status === 401 || status === 403) return true;
+  const text = `${typeof code === "string" ? code : ""} ${typeof message === "string" ? message : ""}`.toLowerCase();
+  if (text.includes("failed to fetch") || text.includes("network")) return false;
+  return (
+    text.includes("session_not_found") ||
+    text.includes("session_missing") ||
+    text.includes("session from session_id") ||
+    text.includes("session missing") ||
+    text.includes("user_not_found") ||
+    text.includes("user not found") ||
+    text.includes("refresh_token_not_found") ||
+    text.includes("invalid refresh token") ||
+    text.includes("jwt expired") ||
+    text.includes("invalid jwt") ||
+    text.includes("bad_jwt")
+  );
+}
+
+export interface StoredSessionCheckAuth {
+  getSession: () => Promise<{ data: { session: { access_token?: string } | null } }>;
+  getUser: () => Promise<{ data: { user: unknown | null }; error: unknown }>;
+}
+
+/**
+ * App start / route guard: a stored session whose user the server no longer
+ * accepts (revoked session, deleted user) counts as signed out.
+ * Returns true when a dead stored session was cleared.
+ */
+export async function clearDeadStoredSession(auth: StoredSessionCheckAuth, storage: KeyValue | null = browserStorage()): Promise<boolean> {
+  let stored = false;
+  try {
+    const { data } = await auth.getSession();
+    stored = Boolean(data.session?.access_token);
+  } catch {
+    stored = true;
+  }
+  if (!stored) return false;
+  let dead = false;
+  try {
+    const { data, error } = await auth.getUser();
+    if (error) dead = isDeadSessionError(error);
+    else if (!data.user) dead = true;
+  } catch (error) {
+    dead = isDeadSessionError(error);
+  }
+  if (!dead) return false;
+  clearSupabaseStorage();
+  beginLogout(storage);
+  return true;
 }
 
 export function endLogoutRedirect(): void {

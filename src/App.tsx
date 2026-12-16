@@ -20,7 +20,7 @@ import { ParticipantsPage } from "./pages/ParticipantsPage";
 import { PrintPage } from "./pages/PrintPage";
 import { StaffPage } from "./pages/StaffPage";
 import { recoveryPending } from "./lib/passwordReset";
-import { authGate, isSessionFailure, leaveImmediately, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
+import { authGate, clearDeadStoredSession, isSessionFailure, leaveImmediately, reloadAtLogin, useClearOnSignOut, viewEpoch } from "./lib/sessionGate";
 import { supabase } from "./lib/supabase";
 
 export interface Membership {
@@ -71,6 +71,32 @@ function NotFound() {
 function RequireAuth() {
   const location = useLocation();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // null = not checked yet. A stored session the server no longer accepts is cleared.
+  const [storedDead, setStoredDead] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!supabase) {
+      setStoredDead(false);
+      return;
+    }
+    const client = supabase;
+    let active = true;
+    void clearDeadStoredSession(client.auth).then(
+      (dead) => {
+        if (!active) return;
+        if (dead) {
+          reloadAtLogin();
+          return;
+        }
+        setStoredDead(false);
+      },
+      () => {
+        if (active) setStoredDead(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     if (!supabase) {
       setSession(null);
@@ -96,9 +122,9 @@ function RequireAuth() {
     };
   }, []);
   const gate = authGate(session, `${location.pathname}${location.search}`);
-  if (gate.status === "loading") return <p className="card">Memeriksa sesi…</p>;
+  if (gate.status === "loading" || storedDead === null) return <p className="card">Memeriksa sesi…</p>;
   if (recoveryPending()) return <Navigate to="/pulihkan" replace />;
-  if (gate.status === "anonymous") return <Navigate to={gate.loginTo} replace />;
+  if (storedDead || gate.status === "anonymous") return <Navigate to={gate.status === "anonymous" ? gate.loginTo : "/masuk"} replace />;
   return <Outlet />;
 }
 
