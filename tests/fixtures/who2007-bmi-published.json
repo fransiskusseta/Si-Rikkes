@@ -1,0 +1,101 @@
+{
+  "source": "WHO Growth Reference 2007, BMI-for-age (5\u201319 years), expanded LMS tables. Files bmi-boys-z-who-2007-exp.xlsx and bmi-girls-z-who-2007-exp.xlsx from https://www.who.int/tools/growth-reference-data-for-5to19-years/indicators/bmi-for-age . L rounded to 4 decimals, M to 4, S to 5, matching the published table. Sex L is boys, P is girls.",
+  "rows": [
+    {
+      "sex": "L",
+      "month": 61,
+      "l": -0.7387,
+      "m": 15.2641,
+      "s": 0.0839,
+      "sd3neg": 12.118,
+      "sd2neg": 13.031,
+      "sd0": 15.264,
+      "sd1": 16.645,
+      "sd2": 18.259
+    },
+    {
+      "sex": "L",
+      "month": 120,
+      "l": -1.7407,
+      "m": 16.4433,
+      "s": 0.10566,
+      "sd3neg": 12.775,
+      "sd2neg": 13.735,
+      "sd0": 16.443,
+      "sd1": 18.48,
+      "sd2": 21.4
+    },
+    {
+      "sex": "L",
+      "month": 180,
+      "l": -1.4961,
+      "m": 19.7744,
+      "s": 0.12412,
+      "sd3neg": 14.708,
+      "sd2neg": 16.011,
+      "sd0": 19.774,
+      "sd1": 22.685,
+      "sd2": 26.969
+    },
+    {
+      "sex": "L",
+      "month": 228,
+      "l": -0.8419,
+      "m": 22.1883,
+      "s": 0.12948,
+      "sd3neg": 15.855,
+      "sd2neg": 17.554,
+      "sd0": 22.188,
+      "sd1": 25.449,
+      "sd2": 29.716
+    },
+    {
+      "sex": "P",
+      "month": 61,
+      "l": -0.8886,
+      "m": 15.2441,
+      "s": 0.09692,
+      "sd3neg": 11.77,
+      "sd2neg": 12.748,
+      "sd0": 15.244,
+      "sd1": 16.87,
+      "sd2": 18.858
+    },
+    {
+      "sex": "P",
+      "month": 120,
+      "l": -1.4864,
+      "m": 16.6133,
+      "s": 0.12307,
+      "sd3neg": 12.378,
+      "sd2neg": 13.47,
+      "sd0": 16.613,
+      "sd1": 19.032,
+      "sd2": 22.57
+    },
+    {
+      "sex": "P",
+      "month": 180,
+      "l": -1.1311,
+      "m": 20.2125,
+      "s": 0.13904,
+      "sd3neg": 14.362,
+      "sd2neg": 15.871,
+      "sd0": 20.212,
+      "sd1": 23.514,
+      "sd2": 28.224
+    },
+    {
+      "sex": "P",
+      "month": 228,
+      "l": -0.7496,
+      "m": 21.4269,
+      "s": 0.14441,
+      "sd3neg": 14.724,
+      "sd2neg": 16.497,
+      "sd0": 21.427,
+      "sd1": 24.965,
+      "sd2": 29.67
+    }
+  ]
+}
